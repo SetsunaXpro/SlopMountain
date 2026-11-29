@@ -1,7 +1,7 @@
 # title_screen.gd
 # SlopMountain Main Menu Overlay (CanvasLayer, layer = 100)
 # Preserves 100% of Co-op Multiplayer (Steam / Noray / LAN), Challenge Mode,
-# and DayNightCycle launch hooks while matching the finalized Figma Ranger aesthetic.
+# and DayNightCycle launch hooks while matching the unified Ranger Corkboard & Painted Wood UI.
 
 class_name TitleScreen
 extends CanvasLayer
@@ -11,6 +11,8 @@ signal start_shift_pressed(mode: int)
 const UIAssets = preload("res://ui_assets.gd")
 const UIModals = preload("res://ui_modals.gd")
 
+const DEFAULT_COOP_HINT := "Online (Noray / Steam)  •  LAN Offline"
+
 var _root: Control = null
 var _content: Control = null
 var _logo_tex: TextureRect = null
@@ -18,7 +20,9 @@ var _logo_base_y: float = 16.0
 var _anim_time: float = 0.0
 
 var _modal_overlay: Control = null
+var _modal_canvas: Control = null
 var _active_popup: CanvasLayer = null
+var _active_modal_kind: String = "" # "host_lobby" | "client_waiting" | "challenge"
 
 # Co-op Multiplayer Widgets
 var _coop_ip_input: LineEdit = null
@@ -54,7 +58,10 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE and is_instance_valid(_modal_overlay) and _modal_overlay.visible:
-			_modal_overlay.visible = false
+			if _active_modal_kind == "host_lobby" or _active_modal_kind == "client_waiting":
+				if NetworkManager != null:
+					NetworkManager.leave_game()
+			_close_modal()
 			get_viewport().set_input_as_handled()
 
 
@@ -188,7 +195,7 @@ func _build_ui() -> void:
 	quit_btn.pressed.connect(_on_quit_pressed)
 	_content.add_child(quit_btn)
 
-	# 4. Co-op Multiplayer Panel (Bottom-Right, matte card without outlines or eyebrows)
+	# 4. Co-op Multiplayer Board (Bottom-Right Ranger Corkboard + Painted Wood Planks)
 	_build_coop_panel()
 
 	# 5. Single subtle version tag (bottom-left only)
@@ -210,9 +217,22 @@ func _build_ui() -> void:
 	_root.add_child(_modal_overlay)
 
 	var modal_dim := ColorRect.new()
+	modal_dim.name = "ModalDim"
 	modal_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	modal_dim.color = Color(0.03, 0.05, 0.08, 0.76)
+	modal_dim.color = Color(0.04, 0.06, 0.09, 0.76)
 	_modal_overlay.add_child(modal_dim)
+
+	_modal_canvas = Control.new()
+	_modal_canvas.name = "ModalCanvas"
+	_modal_canvas.set_anchors_preset(Control.PRESET_CENTER)
+	_modal_canvas.offset_left = -640
+	_modal_canvas.offset_right = 640
+	_modal_canvas.offset_top = -360
+	_modal_canvas.offset_bottom = 360
+	_modal_canvas.custom_minimum_size = Vector2(1280, 720)
+	_modal_canvas.size = Vector2(1280, 720)
+	_modal_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_modal_overlay.add_child(_modal_canvas)
 
 
 func _create_title_plank_btn(
@@ -243,118 +263,259 @@ func _create_title_plank_btn(
 	return btn
 
 
-func _build_coop_panel() -> void:
-	var coop_panel := PanelContainer.new()
-	coop_panel.name = "CoopPanel"
-	coop_panel.position = Vector2(894, 434)
-	coop_panel.custom_minimum_size = Vector2(328, 206)
-	coop_panel.size = Vector2(328, 206)
-	var coop_style := StyleBoxFlat.new()
-	coop_style.bg_color = Color(0.09, 0.11, 0.14, 0.88)
-	coop_style.set_border_width_all(0)
-	coop_style.set_corner_radius_all(10)
-	coop_style.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
-	coop_style.shadow_size = 12
-	coop_style.shadow_offset = Vector2(0, 4)
-	coop_style.content_margin_left = 18
-	coop_style.content_margin_right = 18
-	coop_style.content_margin_top = 16
-	coop_style.content_margin_bottom = 14
-	coop_panel.add_theme_stylebox_override("panel", coop_style)
-	_content.add_child(coop_panel)
+# ===========================================================================
+# Shared Ranger Corkboard, Riveted Plate & 9-Sliced Wood Button Builders
+# ===========================================================================
 
-	var coop_vbox := VBoxContainer.new()
-	coop_vbox.add_theme_constant_override("separation", 9)
-	coop_panel.add_child(coop_vbox)
+func _create_corkboard_shell(
+	parent: Control,
+	board_pos: Vector2,
+	board_size: Vector2,
+	header_text: String,
+	header_tex_path: String = "res://UI/05_modals/header_slab_modal_small.png",
+	header_size: Vector2 = Vector2(292, 46),
+	header_font_size: int = 16,
+	header_margin_x: int = 46
+) -> Control:
+	# modal_corkboard_compact.png is 508x524 with solid_bbox (24, 12, 482, 487).
+	# NinePatch margins keep all 4 riveted iron corner brackets & dark timber frame crisp.
+	var bg := NinePatchRect.new()
+	bg.name = "CorkboardFrame"
+	bg.texture = UIAssets.get_tex("res://UI/05_modals/modal_corkboard_compact.png")
+	bg.position = board_pos - Vector2(24, 12)
+	bg.size = board_size + Vector2(50, 49)
+	bg.patch_margin_left = 76
+	bg.patch_margin_right = 76
+	bg.patch_margin_top = 64
+	bg.patch_margin_bottom = 84
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(bg)
 
-	var coop_title := UIAssets.create_label(
-		"Co-op Multiplayer",
-		15, UIAssets.COL_CREAM, "extrabold",
-		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.4
+	var board := Control.new()
+	board.name = "BoardContent"
+	board.position = board_pos
+	board.size = board_size
+	board.mouse_filter = Control.MOUSE_FILTER_STOP
+	parent.add_child(board)
+
+	var hdr := NinePatchRect.new()
+	hdr.name = "HeaderSlab"
+	hdr.texture = UIAssets.get_tex(header_tex_path)
+	hdr.size = header_size
+	hdr.position = Vector2((board_size.x - header_size.x) * 0.5, -header_size.y * 0.48)
+	hdr.patch_margin_left = header_margin_x
+	hdr.patch_margin_right = header_margin_x
+	hdr.patch_margin_top = 8
+	hdr.patch_margin_bottom = 8
+	hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board.add_child(hdr)
+
+	var hdr_lbl := UIAssets.create_label(
+		header_text, header_font_size, UIAssets.COL_CREAM, "black",
+		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.55
 	)
-	coop_vbox.add_child(coop_title)
+	hdr_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hdr.add_child(hdr_lbl)
 
-	var host_btn := _create_panel_button("Host Online", Color(0.18, 0.46, 0.72), Color(0.24, 0.56, 0.86))
-	host_btn.custom_minimum_size = Vector2(0, 36)
+	return board
+
+
+func _create_iron_plate(parent: Control, pos: Vector2, plate_size: Vector2) -> NinePatchRect:
+	var plate := NinePatchRect.new()
+	plate.texture = UIAssets.get_tex("res://UI/05_modals/plate_pause_status_bg.png")
+	plate.position = pos
+	plate.size = plate_size
+	plate.patch_margin_left = 20
+	plate.patch_margin_right = 20
+	plate.patch_margin_top = 12
+	plate.patch_margin_bottom = 12
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(plate)
+	return plate
+
+
+func _create_sliced_wood_button(
+	normal_path: String,
+	title_text: String,
+	font_size: int,
+	font_col: Color,
+	btn_size: Vector2,
+	bottom_inset: int = 4
+) -> Button:
+	var btn := Button.new()
+	btn.text = title_text
+	btn.custom_minimum_size = btn_size
+	btn.size = btn_size
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_font_override("font", UIAssets.get_font("black"))
+	btn.add_theme_font_size_override("font_size", font_size)
+	btn.add_theme_color_override("font_color", font_col)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE if font_col.get_luminance() > 0.35 else font_col)
+	btn.add_theme_color_override("font_pressed_color", font_col.darkened(0.12))
+	btn.add_theme_color_override("font_disabled_color", Color(0.66, 0.62, 0.55, 0.85))
+	btn.add_theme_color_override("font_focus_color", font_col)
+
+	if font_col.get_luminance() > 0.35:
+		btn.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.50))
+		btn.add_theme_constant_override("shadow_offset_x", 0)
+		btn.add_theme_constant_override("shadow_offset_y", 2)
+
+	var tex := UIAssets.get_tex(normal_path)
+	if tex:
+		var m_x := 40
+		var m_top := 18
+		var m_bot := 20
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var sb := StyleBoxTexture.new()
+			sb.texture = tex
+			sb.texture_margin_left = m_x
+			sb.texture_margin_right = m_x
+			sb.texture_margin_top = m_top
+			sb.texture_margin_bottom = m_bot
+			# Explicitly set symmetrical vertical content margins so text stays dead-center
+			# inside the solid painted wood plank (ignoring bottom drop-shadow padding).
+			sb.content_margin_left = 16
+			sb.content_margin_right = 16
+			sb.content_margin_top = 15
+			sb.content_margin_bottom = 15 + bottom_inset
+			if state == "hover":
+				sb.modulate_color = Color(1.10, 1.08, 1.04, 1.0)
+			elif state == "pressed":
+				sb.modulate_color = Color(0.86, 0.84, 0.82, 1.0)
+				sb.content_margin_top = 17
+				sb.content_margin_bottom = 13 + bottom_inset
+			elif state == "disabled":
+				sb.modulate_color = Color(0.60, 0.58, 0.56, 0.84)
+			btn.add_theme_stylebox_override(state, sb)
+		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+	btn.mouse_entered.connect(func():
+		if not btn.disabled:
+			UIAssets.play_sfx("hover", 0.05)
+	)
+	btn.pressed.connect(func():
+		if not btn.get_meta("suppress_default_click_sfx", false):
+			UIAssets.play_sfx("click", 0.04)
+	)
+	return btn
+
+
+func _add_dashed_divider(parent: Control, x_start: float, y: float, total_w: float) -> void:
+	var x := x_start
+	var x_end := x_start + total_w
+	while x < x_end:
+		var dash := ColorRect.new()
+		dash.position = Vector2(x, y)
+		dash.size = Vector2(minf(8.0, x_end - x), 2.0)
+		dash.color = Color(0.75, 0.69, 0.58, 0.85)
+		dash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		parent.add_child(dash)
+		x += 14.0
+
+
+# ===========================================================================
+# Bottom-Right Co-op Multiplayer Ranger Corkboard
+# ===========================================================================
+
+func _build_coop_panel() -> void:
+	var board := _create_corkboard_shell(
+		_content,
+		Vector2(852, 372),
+		Vector2(376, 306),
+		"CO-OP MULTIPLAYER",
+		"res://UI/05_modals/header_slab_modal_small.png",
+		Vector2(296, 46),
+		16,
+		46
+	)
+	board.name = "CoopPanel"
+
+	# 1. Primary Action: HOST ONLINE (Sunlit Amber Painted Wood Plank)
+	var host_btn := _create_sliced_wood_button(
+		"res://UI/05_modals/btn_ending_blue_wood.png",
+		"HOST ONLINE",
+		16,
+		Color(0.20, 0.12, 0.05),
+		Vector2(316, 76),
+		4
+	)
+	host_btn.position = Vector2(30, 32)
 	host_btn.pressed.connect(_on_host_coop_pressed)
-	coop_vbox.add_child(host_btn)
+	board.add_child(host_btn)
 
-	var host_lan_btn := _create_panel_button("Host LAN (Port 7777)", Color(0.20, 0.25, 0.30), Color(0.28, 0.34, 0.40))
-	host_lan_btn.custom_minimum_size = Vector2(0, 34)
+	# 2. Secondary Action: HOST LAN (Weathered Dark Oak Wood Plank)
+	var host_lan_btn := _create_sliced_wood_button(
+		"res://UI/05_modals/btn_ending_brown_wood.png",
+		"HOST LAN  •  PORT 7777",
+		13,
+		UIAssets.COL_CREAM,
+		Vector2(316, 74),
+		4
+	)
+	host_lan_btn.position = Vector2(30, 108)
 	host_lan_btn.pressed.connect(_on_host_lan_pressed)
-	coop_vbox.add_child(host_lan_btn)
+	board.add_child(host_lan_btn)
 
-	var join_hbox := HBoxContainer.new()
-	join_hbox.add_theme_constant_override("separation", 8)
-	coop_vbox.add_child(join_hbox)
+	# 3. Join Row: Riveted Iron Input Plate + Forest-Green Painted Wood JOIN Plank
+	var ip_plate := _create_iron_plate(board, Vector2(38, 196), Vector2(180, 44))
+	ip_plate.name = "IpInputPlate"
 
 	_coop_ip_input = LineEdit.new()
+	_coop_ip_input.name = "CoopIpInput"
 	_coop_ip_input.text = "127.0.0.1"
 	_coop_ip_input.placeholder_text = "Room Code / IP"
-	_coop_ip_input.custom_minimum_size = Vector2(0, 36)
-	_coop_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_coop_ip_input.add_theme_font_override("font", UIAssets.get_font("semibold"))
+	_coop_ip_input.position = Vector2(38, 196)
+	_coop_ip_input.size = Vector2(180, 44)
+	_coop_ip_input.add_theme_font_override("font", UIAssets.get_font("bold"))
 	_coop_ip_input.add_theme_font_size_override("font_size", 13)
-	_coop_ip_input.add_theme_color_override("font_color", UIAssets.COL_CREAM)
-	var input_sb := StyleBoxFlat.new()
-	input_sb.bg_color = Color(0.05, 0.06, 0.09, 0.94)
-	input_sb.set_border_width_all(0)
-	input_sb.set_corner_radius_all(6)
-	input_sb.content_margin_left = 12
-	input_sb.content_margin_right = 8
-	_coop_ip_input.add_theme_stylebox_override("normal", input_sb)
-	var input_foc: StyleBoxFlat = input_sb.duplicate()
-	input_foc.bg_color = Color(0.08, 0.10, 0.14, 0.98)
-	_coop_ip_input.add_theme_stylebox_override("focus", input_foc)
-	join_hbox.add_child(_coop_ip_input)
+	_coop_ip_input.add_theme_color_override("font_color", UIAssets.COL_GOLD)
+	_coop_ip_input.add_theme_color_override("font_placeholder_color", Color(0.70, 0.66, 0.58, 0.72))
+	_coop_ip_input.add_theme_color_override("caret_color", UIAssets.COL_AMBER)
 
-	var join_btn := _create_panel_button("Join", Color(0.78, 0.48, 0.14), Color(0.90, 0.58, 0.18))
-	join_btn.custom_minimum_size = Vector2(78, 36)
-	join_btn.pressed.connect(_on_join_coop_pressed)
-	join_hbox.add_child(join_btn)
+	var ip_norm := StyleBoxEmpty.new()
+	ip_norm.content_margin_left = 18
+	ip_norm.content_margin_right = 14
+	_coop_ip_input.add_theme_stylebox_override("normal", ip_norm)
 
-	_coop_status_label = UIAssets.create_label(
-		"", 11, UIAssets.COL_GOLD, "semibold",
-		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER
+	var ip_focus := StyleBoxFlat.new()
+	ip_focus.bg_color = Color(0.06, 0.08, 0.10, 0.35)
+	ip_focus.border_color = UIAssets.COL_AMBER
+	ip_focus.set_border_width_all(2)
+	ip_focus.set_corner_radius_all(3)
+	ip_focus.content_margin_left = 18
+	ip_focus.content_margin_right = 14
+	_coop_ip_input.add_theme_stylebox_override("focus", ip_focus)
+	_coop_ip_input.text_submitted.connect(func(_new_text: String):
+		_on_join_coop_pressed()
 	)
-	_coop_status_label.custom_minimum_size = Vector2(0, 14)
-	coop_vbox.add_child(_coop_status_label)
+	board.add_child(_coop_ip_input)
+
+	var join_btn := _create_sliced_wood_button(
+		"res://UI/02_shop/btn_reroll_green_wood.png",
+		"JOIN",
+		15,
+		Color.WHITE,
+		Vector2(126, 72),
+		4
+	)
+	join_btn.position = Vector2(220, 183)
+	join_btn.pressed.connect(_on_join_coop_pressed)
+	board.add_child(join_btn)
+
+	# 4. Status / Footer Hint on Corkboard
+	_coop_status_label = UIAssets.create_label(
+		DEFAULT_COOP_HINT, 11, Color(0.95, 0.88, 0.76, 0.88), "semibold",
+		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.5
+	)
+	_coop_status_label.position = Vector2(24, 258)
+	_coop_status_label.size = Vector2(328, 26)
+	board.add_child(_coop_status_label)
 
 
-func _create_panel_button(label_text: String, bg_col: Color, hov_col: Color, txt_col: Color = Color.WHITE) -> Button:
-	var btn := Button.new()
-	btn.text = label_text
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.add_theme_font_override("font", UIAssets.get_font("bold"))
-	btn.add_theme_font_size_override("font_size", 13)
-	btn.add_theme_color_override("font_color", txt_col)
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_disabled_color", Color(0.55, 0.58, 0.62))
-
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg_col
-	sb.set_border_width_all(0)
-	sb.set_corner_radius_all(6)
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.25)
-	sb.shadow_size = 3
-	sb.shadow_offset = Vector2(0, 2)
-	btn.add_theme_stylebox_override("normal", sb)
-
-	var sb_h: StyleBoxFlat = sb.duplicate()
-	sb_h.bg_color = hov_col
-	btn.add_theme_stylebox_override("hover", sb_h)
-
-	var sb_p: StyleBoxFlat = sb.duplicate()
-	sb_p.bg_color = bg_col.darkened(0.16)
-	sb_p.shadow_size = 0
-	btn.add_theme_stylebox_override("pressed", sb_p)
-
-	var sb_d: StyleBoxFlat = sb.duplicate()
-	sb_d.bg_color = Color(0.16, 0.18, 0.22, 0.75)
-	sb_d.shadow_size = 0
-	btn.add_theme_stylebox_override("disabled", sb_d)
-	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	return btn
+func _set_coop_status(msg: String, col: Color = UIAssets.COL_GOLD) -> void:
+	if is_instance_valid(_coop_status_label):
+		_coop_status_label.text = msg if not msg.is_empty() else DEFAULT_COOP_HINT
+		_coop_status_label.add_theme_color_override("font_color", col if not msg.is_empty() else Color(0.95, 0.88, 0.76, 0.88))
 
 
 # ===========================================================================
@@ -434,8 +595,7 @@ func _on_host_coop_pressed() -> void:
 		return
 	var err := NetworkManager.host_game()
 	if err != OK:
-		if is_instance_valid(_coop_status_label):
-			_coop_status_label.text = "Failed to host (port busy?)"
+		_set_coop_status("Gagal host (port sedang dipakai?)", UIAssets.COL_CRIMSON_HI)
 		return
 	_show_host_lobby_modal()
 
@@ -445,8 +605,7 @@ func _on_host_lan_pressed() -> void:
 		return
 	var err := NetworkManager.host_lan_game()
 	if err != OK:
-		if is_instance_valid(_coop_status_label):
-			_coop_status_label.text = "Failed to host LAN (port 7777 busy?)"
+		_set_coop_status("Gagal host LAN (port 7777 dipakai?)", UIAssets.COL_CRIMSON_HI)
 		return
 	_show_host_lobby_modal("LAN / VPN Mode — Join via 127.0.0.1 or LAN IP (Port 7777)")
 
@@ -459,139 +618,195 @@ func _on_join_coop_pressed() -> void:
 		target = _coop_ip_input.text.strip_edges()
 	var err := NetworkManager.join_by_code_or_ip(target)
 	if err != OK:
-		if is_instance_valid(_coop_status_label):
-			_coop_status_label.text = "Invalid code or could not start client"
+		_set_coop_status("Kode tidak valid / gagal connect", UIAssets.COL_CRIMSON_HI)
 		return
-	if is_instance_valid(_coop_status_label):
-		_coop_status_label.text = "Connecting..."
+	_set_coop_status("Menghubungkan ke Host...", UIAssets.COL_GOLD)
 
 
 func _on_coop_connected() -> void:
-	if is_instance_valid(_coop_status_label):
-		_coop_status_label.text = "Connected!"
+	_set_coop_status("Terhubung ke Host!", UIAssets.COL_GREEN_LIGHT)
 	_show_client_waiting_modal()
 
 
 func _on_coop_failed() -> void:
-	if is_instance_valid(_coop_status_label):
-		_coop_status_label.text = "Connection failed!"
+	_set_coop_status("Koneksi gagal! Cek IP / Room Code.", UIAssets.COL_CRIMSON_HI)
 
 
 func _on_coop_match_started(mode: int) -> void:
-	if is_instance_valid(_modal_overlay):
-		_modal_overlay.visible = false
+	_close_modal()
 	_launch_game(mode)
 
 
 func _show_host_lobby_modal(initial_status: String = "") -> void:
 	_clear_modal()
+	_active_modal_kind = "host_lobby"
 	_modal_overlay.visible = true
+	UIAssets.play_sfx("open", 0.03)
 
-	var panel := _create_ranger_modal_panel(Vector2(640, 360), Color(0.84, 0.62, 0.22))
-	_modal_overlay.add_child(panel)
+	var shell := UIModals._build_wide_modal_shell(_modal_canvas, "CO-OP LOBBY")
+	var board: Control = shell["board"]
+	var paper: Control = shell["paper"]
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
-	panel.add_child(vbox)
+	# Section 1: Room Invite Code on Riveted Iron Plate + Amber Wood Copy Button
+	var sec_conn := UIAssets.create_label("ROOM CONNECTION & INVITE CODE", 13, UIAssets.COL_INK, "black")
+	sec_conn.position = Vector2(36, 26)
+	sec_conn.size = Vector2(460, 20)
+	paper.add_child(sec_conn)
 
-	var title := UIAssets.create_label(
-		"CO-OP LOBBY — WAITING FOR RANGERS",
-		19, UIAssets.COL_GOLD, "black", HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.45
+	var sub_conn := UIAssets.create_label(
+		"Bagikan Room ID ke teman (Online Noray / Steam) atau gunakan IP lokal di jaringan LAN.",
+		11, UIAssets.COL_INK_MUTED, "semibold"
 	)
-	vbox.add_child(title)
+	sub_conn.position = Vector2(36, 48)
+	sub_conn.size = Vector2(620, 18)
+	paper.add_child(sub_conn)
 
-	var code_box := PanelContainer.new()
-	var csb := StyleBoxFlat.new()
-	csb.bg_color = Color(0.05, 0.07, 0.10, 0.95)
-	csb.border_color = Color(0.32, 0.44, 0.58, 0.7)
-	csb.set_border_width_all(1)
-	csb.set_corner_radius_all(6)
-	csb.set_content_margin_all(10)
-	code_box.add_theme_stylebox_override("panel", csb)
-	vbox.add_child(code_box)
+	var code_plate := _create_iron_plate(paper, Vector2(36, 78), Vector2(462, 52))
+	code_plate.name = "LobbyCodePlate"
 
-	var code_row := HBoxContainer.new()
-	code_row.add_theme_constant_override("separation", 10)
-	code_box.add_child(code_row)
-
-	_lobby_code_label = UIAssets.create_label("", 13, UIAssets.COL_GOLD, "mono")
+	_lobby_code_label = UIAssets.create_label("", 13, UIAssets.COL_GOLD, "bold", HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER, 0.35)
+	_lobby_code_label.position = Vector2(22, 0)
+	_lobby_code_label.size = Vector2(422, 52)
+	_lobby_code_label.clip_text = true
 	if not initial_status.is_empty():
 		_lobby_code_label.text = initial_status
-	elif not NetworkManager.room_code.is_empty():
+	elif NetworkManager != null and not NetworkManager.room_code.is_empty():
 		_lobby_code_label.text = "Room ID: %s" % NetworkManager.room_code
 	else:
 		_lobby_code_label.text = "Room ID: Connecting to Noray..."
-	_lobby_code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	code_row.add_child(_lobby_code_label)
+	code_plate.add_child(_lobby_code_label)
 
-	_lobby_copy_btn = _create_panel_button("COPY CODE", Color(0.18, 0.46, 0.72), Color(0.26, 0.58, 0.88))
-	_lobby_copy_btn.custom_minimum_size = Vector2(114, 34)
-	_lobby_copy_btn.disabled = NetworkManager.room_code.is_empty()
+	_lobby_copy_btn = _create_sliced_wood_button(
+		"res://UI/02_shop/btn_buy_amber_wood.png",
+		"COPY CODE",
+		13,
+		Color(0.20, 0.12, 0.05),
+		Vector2(160, 74),
+		4
+	)
+	_lobby_copy_btn.position = Vector2(504, 67)
+	_lobby_copy_btn.disabled = (NetworkManager == null or NetworkManager.room_code.is_empty())
 	_lobby_copy_btn.pressed.connect(func():
-		if not NetworkManager.room_code.is_empty():
+		if NetworkManager != null and not NetworkManager.room_code.is_empty():
 			DisplayServer.clipboard_set(NetworkManager.room_code)
-			_lobby_copy_btn.text = "COPIED!"
+			_lobby_copy_btn.text = "COPIED! ✓"
 	)
-	code_row.add_child(_lobby_copy_btn)
+	paper.add_child(_lobby_copy_btn)
 
-	var hint := UIAssets.create_label(
-		"LAN / VPN players can also join via your IP on Port 7777 (local: 127.0.0.1).",
-		12, Color(0.72, 0.78, 0.84), "semibold", HORIZONTAL_ALIGNMENT_CENTER
+	var lan_hint := UIAssets.create_wrapped_label(
+		"LAN / VPN: Pemain dalam 1 jaringan dapat langsung join lewat IPv4 lokal di Port 7777 (lokal: 127.0.0.1).",
+		Vector2(36, 142), Vector2(624, 28), 11, UIAssets.COL_INK_MUTED, "semibold"
 	)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(hint)
+	paper.add_child(lan_hint)
 
-	_lobby_players_label = UIAssets.create_label("", 15, UIAssets.COL_CREAM, "black", HORIZONTAL_ALIGNMENT_CENTER)
-	vbox.add_child(_lobby_players_label)
+	_add_dashed_divider(paper, 36.0, 184.0, 624.0)
 
-	var btn_row := HBoxContainer.new()
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 16)
-	vbox.add_child(btn_row)
+	# Section 2: Ranger Squad Roster Plate
+	var sec_squad := UIAssets.create_label("RANGER SQUAD STATUS", 13, UIAssets.COL_INK, "black")
+	sec_squad.position = Vector2(36, 202)
+	sec_squad.size = Vector2(360, 20)
+	paper.add_child(sec_squad)
 
-	_lobby_start_btn = _create_panel_button("WAITING FOR PLAYER...", Color(0.16, 0.52, 0.28), Color(0.22, 0.66, 0.36))
-	_lobby_start_btn.custom_minimum_size = Vector2(236, 44)
-	_lobby_start_btn.pressed.connect(func():
-		NetworkManager.start_coop_match(0)
+	var squad_plate := _create_iron_plate(paper, Vector2(36, 232), Vector2(624, 54))
+	squad_plate.name = "SquadStatusPlate"
+
+	_lobby_players_label = UIAssets.create_label(
+		"", 15, UIAssets.COL_GOLD, "black",
+		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.4
 	)
-	btn_row.add_child(_lobby_start_btn)
+	_lobby_players_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	squad_plate.add_child(_lobby_players_label)
 
-	var cancel_btn := _create_panel_button("CLOSE ROOM", Color(0.56, 0.18, 0.16), Color(0.74, 0.24, 0.20))
-	cancel_btn.custom_minimum_size = Vector2(146, 44)
+	var coop_note := UIAssets.create_wrapped_label(
+		"• Kuota harian, voting kontrak pagi, penempatan mesin 3D, pendapatan tim, & HP Boss otomatis tersinkronisasi untuk semua Ranger.",
+		Vector2(36, 304), Vector2(624, 48), 12, UIAssets.COL_INK_MUTED, "semibold"
+	)
+	paper.add_child(coop_note)
+
+	# Bottom Wood Plank Buttons on Corkboard
+	var cancel_btn := _create_sliced_wood_button(
+		"res://UI/05_modals/btn_ending_red_wood.png",
+		"CLOSE ROOM",
+		15,
+		Color.WHITE,
+		Vector2(262, 82),
+		4
+	)
+	cancel_btn.position = Vector2(48, 444)
 	cancel_btn.pressed.connect(func():
-		NetworkManager.leave_game()
-		_modal_overlay.visible = false
+		if NetworkManager != null:
+			NetworkManager.leave_game()
+		_close_modal()
 	)
-	btn_row.add_child(cancel_btn)
+	board.add_child(cancel_btn)
+
+	_lobby_start_btn = _create_sliced_wood_button(
+		"res://UI/02_shop/btn_reroll_green_wood.png",
+		"WAITING FOR PLAYER...",
+		14,
+		Color.WHITE,
+		Vector2(326, 82),
+		4
+	)
+	_lobby_start_btn.position = Vector2(406, 444)
+	_lobby_start_btn.pressed.connect(func():
+		if NetworkManager != null:
+			NetworkManager.start_coop_match(0)
+	)
+	board.add_child(_lobby_start_btn)
 
 	_refresh_lobby_state()
 
 
 func _show_client_waiting_modal() -> void:
 	_clear_modal()
+	_active_modal_kind = "client_waiting"
 	_modal_overlay.visible = true
+	UIAssets.play_sfx("open", 0.03)
 
-	var panel := _create_ranger_modal_panel(Vector2(520, 220), UIAssets.COL_GREEN_LIGHT)
-	_modal_overlay.add_child(panel)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
-	panel.add_child(vbox)
-
-	var lbl := UIAssets.create_label(
-		"Connected to Host!\nWaiting for host to start the shift...",
-		16, Color(0.72, 1.0, 0.80), "bold", HORIZONTAL_ALIGNMENT_CENTER
+	var board := _create_corkboard_shell(
+		_modal_canvas,
+		Vector2(390, 200),
+		Vector2(500, 320),
+		"CO-OP LOBBY",
+		"res://UI/05_modals/header_slab_modal_small.png",
+		Vector2(300, 50),
+		18,
+		46
 	)
-	vbox.add_child(lbl)
 
-	var leave_btn := _create_panel_button("LEAVE ROOM", Color(0.56, 0.18, 0.16), Color(0.74, 0.24, 0.20))
-	leave_btn.custom_minimum_size = Vector2(160, 42)
-	leave_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var status_plate := _create_iron_plate(board, Vector2(44, 58), Vector2(412, 48))
+	var conn_lbl := UIAssets.create_label(
+		"✓  CONNECTED TO HOST", 15, UIAssets.COL_GREEN_LIGHT, "black",
+		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.4
+	)
+	conn_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	status_plate.add_child(conn_lbl)
+
+	var wait_lbl := UIAssets.create_wrapped_label(
+		"Menunggu Host memulai shift...\nPapan kontrak harian akan terbuka otomatis saat Host menekan Start Shift.",
+		Vector2(44, 124), Vector2(412, 58), 13, UIAssets.COL_CREAM, "semibold",
+		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER
+	)
+	wait_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.45))
+	wait_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	board.add_child(wait_lbl)
+
+	var leave_btn := _create_sliced_wood_button(
+		"res://UI/05_modals/btn_ending_red_wood.png",
+		"LEAVE ROOM",
+		15,
+		Color.WHITE,
+		Vector2(268, 82),
+		4
+	)
+	leave_btn.position = Vector2(116, 204)
 	leave_btn.pressed.connect(func():
-		NetworkManager.leave_game()
-		_modal_overlay.visible = false
+		if NetworkManager != null:
+			NetworkManager.leave_game()
+		_close_modal()
 	)
-	vbox.add_child(leave_btn)
+	board.add_child(leave_btn)
 
 
 func _on_noray_room_ready(success: bool, room_id: String, status_msg: String) -> void:
@@ -618,10 +833,10 @@ func _refresh_lobby_state() -> void:
 	var total := 1 + guest_count
 	if is_instance_valid(_lobby_players_label):
 		if guest_count == 0:
-			_lobby_players_label.text = "Players in room: 1 / 5 (Waiting for another player...)"
+			_lobby_players_label.text = "Players in room: 1 / 5  (Waiting for another Ranger...)"
 			_lobby_players_label.add_theme_color_override("font_color", UIAssets.COL_GOLD)
 		else:
-			_lobby_players_label.text = "Players in room: %d / 5 (Ready!)" % total
+			_lobby_players_label.text = "Players in room: %d / 5  (Ready to Start!)" % total
 			_lobby_players_label.add_theme_color_override("font_color", UIAssets.COL_GREEN_LIGHT)
 	if is_instance_valid(_lobby_start_btn):
 		_lobby_start_btn.disabled = (guest_count == 0)
@@ -630,97 +845,131 @@ func _refresh_lobby_state() -> void:
 
 func _show_challenge_modal() -> void:
 	_clear_modal()
+	_active_modal_kind = "challenge"
 	_modal_overlay.visible = true
+	UIAssets.play_sfx("open", 0.03)
 
-	var panel := _create_ranger_modal_panel(Vector2(640, 410), Color(0.92, 0.34, 0.22))
-	_modal_overlay.add_child(panel)
+	# Wide Corkboard Shell with Crimson Hazard Boss Header Slab
+	var board_tex := UIAssets.create_texture_rect("res://UI/05_modals/modal_corkboard_wide.png")
+	board_tex.position = Vector2(226, 86)
+	board_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_modal_canvas.add_child(board_tex)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
-	panel.add_child(vbox)
+	var board := Control.new()
+	board.position = Vector2(250, 98)
+	board.size = Vector2(780, 540)
+	_modal_canvas.add_child(board)
+
+	var hdr := UIAssets.create_texture_rect("res://UI/02_shop/header_slab_boss_bg.png")
+	hdr.position = Vector2(170, -28)
+	hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board.add_child(hdr)
+
+	var hdr_lbl := UIAssets.create_label(
+		"CHALLENGE MODE", 22, UIAssets.COL_CREAM, "black",
+		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.55
+	)
+	hdr_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hdr.add_child(hdr_lbl)
+
+	var paper_tex := UIAssets.create_texture_rect("res://UI/05_modals/paper_modal_wide_empty.png")
+	paper_tex.position = Vector2(21, 42)
+	paper_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board.add_child(paper_tex)
+
+	var paper := Control.new()
+	paper.position = Vector2(40, 54)
+	paper.size = Vector2(695, 384)
+	board.add_child(paper)
 
 	var title := UIAssets.create_label(
-		"🔥 CHALLENGE GAMEMODE: DAILY EVENT RUSH 🔥",
-		17, Color(1.0, 0.48, 0.32), "black", HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.5
+		"DAILY EVENT RUSH  —  UJIAN RANGER EKSTREM", 15, UIAssets.COL_CRIMSON, "black"
 	)
-	vbox.add_child(title)
+	title.position = Vector2(36, 22)
+	title.size = Vector2(624, 22)
+	paper.add_child(title)
 
-	var sep := ColorRect.new()
-	sep.custom_minimum_size = Vector2(0, 2)
-	sep.color = Color(0.92, 0.34, 0.22, 0.45)
-	vbox.add_child(sep)
+	var subtitle := UIAssets.create_label(
+		"Kontrak harian standar dinonaktifkan. Bersiap menghadapi event darurat setiap hari!",
+		12, UIAssets.COL_INK_MUTED, "semibold"
+	)
+	subtitle.position = Vector2(36, 48)
+	subtitle.size = Vector2(624, 20)
+	paper.add_child(subtitle)
 
-	var desc := Label.new()
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_override("font", UIAssets.get_font("semibold"))
-	desc.add_theme_font_size_override("font_size", 13)
-	desc.add_theme_color_override("font_color", UIAssets.COL_CREAM)
-	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	desc.text = "Are you ready for the ultimate Ranger trial?\nIn Challenge Mode, normal shift contracts are suspended:\n\n" \
-		+ "• EACH DAY IS A RANDOM EMERGENCY EVENT!\n" \
-		+ "• Face Expeditions, Wildlife Taming, Pest Hunting, Gold Rush, Surprise Audits, and Colossus Bosses back-to-back!\n" \
-		+ "• Day 8 Finale: The Evernight Colossus Boss Fight.\n" \
-		+ "• No standard contracts — pure survival & event mastery!"
-	vbox.add_child(desc)
+	_add_dashed_divider(paper, 36.0, 78.0, 624.0)
 
-	var btn_hbox := HBoxContainer.new()
-	btn_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_hbox.add_theme_constant_override("separation", 18)
-	vbox.add_child(btn_hbox)
+	var rules := [
+		["01", "EVENT DARURAT SETIAP HARI", "Setiap hari dari Day 1 sampai Day 7 langsung memicu event acak wajib tanpa jeda."],
+		["02", "SEMUA TANTANGAN BERUNTUN", "Hadapi Expedition, Make Peace, Open Season, Gold Rush, & Surprise Audit secara berurutan."],
+		["03", "DAY 8 FINALE: EVERNIGHT COLOSSUS", "Klimaks pertarungan Boss raksasa sampah menanti di akhir minggu kerja."],
+		["04", "MURNI SURVIVAL & MASTERY", "Tanpa kontrak santai — maksimalkan mesin daur ulang, perangkap, & kompas X-Ray!"],
+	]
+	var ry: float = 96.0
+	for r in rules:
+		var badge := PanelContainer.new()
+		badge.position = Vector2(36, ry + 2)
+		badge.size = Vector2(38, 30)
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = UIAssets.COL_CRIMSON
+		bsb.set_corner_radius_all(5)
+		badge.add_theme_stylebox_override("panel", bsb)
+		paper.add_child(badge)
+
+		var num_lbl := UIAssets.create_label(
+			r[0], 13, UIAssets.COL_CREAM, "black",
+			HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER
+		)
+		badge.add_child(num_lbl)
+
+		var r_title := UIAssets.create_label(r[1], 13, UIAssets.COL_INK, "black")
+		r_title.position = Vector2(88, ry)
+		r_title.size = Vector2(560, 18)
+		paper.add_child(r_title)
+
+		var r_desc := UIAssets.create_wrapped_label(
+			r[2], Vector2(88, ry + 19), Vector2(568, 36), 12, UIAssets.COL_INK_MUTED, "semibold"
+		)
+		paper.add_child(r_desc)
+		ry += 66.0
+
+	var cancel_btn := UIAssets.create_wood_button(
+		"res://UI/05_modals/btn_modal_brown_wood.png",
+		"CANCEL",
+		15,
+		UIAssets.COL_CREAM,
+		"",
+		"black",
+		5
+	)
+	cancel_btn.position = Vector2(52, 446)
+	cancel_btn.pressed.connect(func():
+		_close_modal()
+	)
+	board.add_child(cancel_btn)
 
 	var start_chal_btn := UIAssets.create_wood_button(
 		"res://UI/02_shop/btn_audit_red_wood.png",
-		"START CHALLENGE  🔥",
+		"START CHALLENGE  ➔",
 		15,
 		Color.WHITE,
 		"",
 		"black",
 		5
 	)
-	start_chal_btn.custom_minimum_size = Vector2(268, 74)
+	start_chal_btn.position = Vector2(428, 446)
 	start_chal_btn.pressed.connect(func():
-		_modal_overlay.visible = false
+		_close_modal()
 		_launch_game(1)
 	)
-	btn_hbox.add_child(start_chal_btn)
+	board.add_child(start_chal_btn)
 
-	var cancel_btn := UIAssets.create_wood_button(
-		"res://UI/05_modals/btn_modal_brown_wood.png",
-		"CANCEL",
-		14,
-		UIAssets.COL_CREAM,
-		"",
-		"black",
-		5
-	)
-	cancel_btn.custom_minimum_size = Vector2(168, 68)
-	cancel_btn.pressed.connect(func():
+
+func _close_modal() -> void:
+	_active_modal_kind = ""
+	if is_instance_valid(_modal_overlay):
 		_modal_overlay.visible = false
-	)
-	btn_hbox.add_child(cancel_btn)
-
-
-func _create_ranger_modal_panel(panel_size: Vector2, _border_col: Color) -> PanelContainer:
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -panel_size.x * 0.5
-	panel.offset_right = panel_size.x * 0.5
-	panel.offset_top = -panel_size.y * 0.5
-	panel.offset_bottom = panel_size.y * 0.5
-
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.10, 0.12, 0.16, 0.97)
-	sb.set_border_width_all(0)
-	sb.set_corner_radius_all(12)
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
-	sb.shadow_size = 18
-	sb.shadow_offset = Vector2(0, 6)
-	sb.content_margin_left = 26
-	sb.content_margin_right = 26
-	sb.content_margin_top = 22
-	sb.content_margin_bottom = 22
-	panel.add_theme_stylebox_override("panel", sb)
-	return panel
+	_clear_modal()
 
 
 func _launch_game(mode: int) -> void:
@@ -745,6 +994,7 @@ func _launch_game(mode: int) -> void:
 
 
 func _clear_modal() -> void:
-	for child in _modal_overlay.get_children():
-		if not (child is ColorRect):
-			child.queue_free()
+	if not is_instance_valid(_modal_canvas):
+		return
+	for child in _modal_canvas.get_children():
+		child.queue_free()
