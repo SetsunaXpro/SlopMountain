@@ -608,29 +608,53 @@ func _on_body_exited(body: Node3D) -> void:
 # Sell Pricing & Logic
 # ---------------------------------------------------------------------------
 
-func _get_item_price(id_str: String) -> float:
-	id_str = id_str.to_lower()
+func _classify_trash_category(id_str: String) -> String:
+	var low := id_str.to_lower()
+	if low.contains("compacted_"):
+		return "compacted"
+	if low.contains("compost") or _is_organic(low):
+		return "organic"
+	if low.contains("can") or low.contains("metal") or low.contains("kaleng") or low.contains("besi") or low.contains("tin"):
+		return "metal"
+	if low.contains("plastic") or low.contains("plastik"):
+		return "plastic"
+	if low.contains("bottle") or low.contains("glass") or low.contains("botol"):
+		return "glass"
+	return "general"
+
+
+func _get_item_price(id_str: String, weight: float = 1.0) -> float:
+	var low := id_str.to_lower()
 	var metal_perk := 1.0
-	if is_instance_valid(_player_ref) and "metal_weight_multiplier" in _player_ref:
-		metal_perk = maxf(1.0, float(_player_ref.metal_weight_multiplier))
+	var landfill_tax := false
+	var golden_grabber := false
+	if is_instance_valid(_player_ref):
+		if "metal_weight_multiplier" in _player_ref:
+			metal_perk = maxf(1.0, float(_player_ref.metal_weight_multiplier))
+		if "landfill_tax_active" in _player_ref:
+			landfill_tax = bool(_player_ref.landfill_tax_active)
+		if "golden_grabber_active" in _player_ref:
+			golden_grabber = bool(_player_ref.golden_grabber_active)
 
-	if id_str.contains("compacted_metal"):
-		return compacted_metal_price * metal_perk
-	if id_str.contains("compacted_plastic"):
-		return compacted_plastic_price
-	if id_str.contains("compost"):
-		return compost_price
+	var bulky_mult := 3.0 if (golden_grabber and (weight >= 2.0 or low.contains("compacted_"))) else 1.0
 
-	if id_str.contains("can") or id_str.contains("metal") or id_str.contains("kaleng") or id_str.contains("besi") or id_str.contains("tin"):
-		return base_price * metal_multiplier * metal_perk
-	if id_str.contains("plastic") or id_str.contains("plastik"):
-		return base_price * plastic_multiplier
-	if id_str.contains("bottle") or id_str.contains("glass") or id_str.contains("botol"):
-		return base_price * glass_multiplier
-	if _is_organic(id_str):
-		return base_price * organic_multiplier
+	if low.contains("compacted_metal"):
+		return compacted_metal_price * metal_perk * bulky_mult
+	if low.contains("compacted_plastic"):
+		return compacted_plastic_price * bulky_mult
+	if low.contains("compost"):
+		return compost_price * bulky_mult
 
-	return base_price
+	if low.contains("can") or low.contains("metal") or low.contains("kaleng") or low.contains("besi") or low.contains("tin"):
+		return base_price * metal_multiplier * metal_perk * bulky_mult
+	if low.contains("plastic") or low.contains("plastik"):
+		return base_price * plastic_multiplier * (2.0 if landfill_tax else 1.0) * bulky_mult
+	if low.contains("bottle") or low.contains("glass") or low.contains("botol"):
+		return base_price * glass_multiplier * (2.0 if landfill_tax else 1.0) * bulky_mult
+	if _is_organic(low):
+		return base_price * organic_multiplier * bulky_mult
+
+	return base_price * (2.0 if landfill_tax else 1.0) * bulky_mult
 
 
 func _is_organic(id_str: String) -> bool:
@@ -660,13 +684,50 @@ func _sell_all_garbage() -> void:
 
 	var total_sc: float = 0.0
 	var total_items: int = items.size()
+	var compost_bonus_count: int = 0
+	var savant_hits: int = 0
+	var rainbow_hits: int = 0
+
+	var has_compost_heap := "compost_heap_active" in _player_ref and bool(_player_ref.compost_heap_active)
+	var has_savant := "sorting_savant_active" in _player_ref and bool(_player_ref.sorting_savant_active)
+	var has_rainbow := "rainbow_run_active" in _player_ref and bool(_player_ref.rainbow_run_active)
 
 	for item in items:
 		var id: String = str(item.get("id", "trash"))
-		total_sc += _get_item_price(id)
+		var wt: float = float(item.get("weight", 1.0))
+		var item_sc: float = _get_item_price(id, wt)
+		var cat := _classify_trash_category(id)
+
+		if has_compost_heap and cat == "organic":
+			compost_bonus_count += 1
+
+		if has_savant and "sorted_items_streak_count" in _player_ref:
+			_player_ref.sorted_items_streak_count += 1
+			if _player_ref.sorted_items_streak_count % 5 == 0:
+				item_sc *= 3.0
+				savant_hits += 1
+
+		if has_rainbow and "rainbow_recent_types" in _player_ref:
+			var rec: Array = _player_ref.rainbow_recent_types
+			if cat not in rec:
+				rec.append(cat)
+				if rec.size() >= 4:
+					item_sc *= 4.0
+					rainbow_hits += 1
+					rec.clear()
+			else:
+				rec.clear()
+				rec.append(cat)
+
+		total_sc += item_sc
+
+	var game_hud = get_tree().get_first_node_in_group("game_hud")
+	if compost_bonus_count > 0 and "daily_bonus_mult" in _player_ref:
+		_player_ref.daily_bonus_mult += 0.2 * float(compost_bonus_count)
+		if game_hud and game_hud.has_method("update_streak"):
+			game_hud.update_streak(game_hud.current_streak)
 
 	var mult: float = 1.0
-	var game_hud = get_tree().get_first_node_in_group("game_hud")
 	if game_hud and "current_mult" in game_hud:
 		mult = game_hud.current_mult
 	total_sc *= mult
@@ -687,11 +748,24 @@ func _sell_all_garbage() -> void:
 
 	NetworkManager.broadcast_team_sc(total_sc)
 
-	var msg := "💰 Sold %d item(s) for +%.1f SC!" % [total_items, total_sc]
+	var msg := "Sold %d item(s) for +%.1f SC!" % [total_items, total_sc]
 	if mult > 1.0:
-		msg += " (×%.1f streak bonus)" % mult
+		msg += " (×%.1f mult)" % mult
+	var bonus_icon := ""
+	if rainbow_hits > 0:
+		msg += " [RAINBOW ×4!]"
+		bonus_icon = "rainbow_run"
+	elif savant_hits > 0:
+		msg += " [SAVANT ×3!]"
+		bonus_icon = "sorting_savant"
+	elif compost_bonus_count > 0:
+		msg += " [+%.1f Organic Mult]" % (0.2 * float(compost_bonus_count))
+		bonus_icon = "compost_heap"
 	_play_npc_interact()
-	_notify_player(msg)
+	if bonus_icon != "" and _player_ref.has_method("_show_feedback"):
+		_player_ref._show_feedback(msg, bonus_icon)
+	else:
+		_notify_player("💰 " + msg)
 	garbage_sold.emit(total_items, total_sc)
 
 	_sell_cooldown = 0.5
@@ -701,7 +775,13 @@ func _update_prompt() -> void:
 	if not _prompt_label:
 		return
 
-	if _player_nearby:
+	var bin_guide := false
+	if is_instance_valid(_player_ref) and "bin_labels_active" in _player_ref and bool(_player_ref.bin_labels_active):
+		var has_bag_items: bool = ("total_items_in_bag" in _player_ref and int(_player_ref.total_items_in_bag) > 0) or ("held_object" in _player_ref and _player_ref.held_object != null)
+		if has_bag_items and global_position.distance_to(_player_ref.global_position) <= 24.0:
+			bin_guide = true
+
+	if _player_nearby or bin_guide:
 		_prompt_label.visible = true
 		var item_count: int = 0
 		var est_sc: float = 0.0
@@ -711,17 +791,22 @@ func _update_prompt() -> void:
 			item_count = items.size()
 			for item in items:
 				var id: String = str(item.get("id", "trash"))
-				est_sc += _get_item_price(id)
+				est_sc += _get_item_price(id, float(item.get("weight", 1.0)))
 			var mult: float = 1.0
 			var game_hud = get_tree().get_first_node_in_group("game_hud")
 			if game_hud and "current_mult" in game_hud:
 				mult = game_hud.current_mult
 			est_sc *= mult
 
-		if item_count > 0:
-			_prompt_label.text = "[E] Sell %d Trash (+%.1f SC)" % [item_count, est_sc]
+		if _player_nearby:
+			_prompt_label.modulate = Color(1.0, 1.0, 1.0, 1.0)
+			if item_count > 0:
+				_prompt_label.text = "[E] Sell %d Trash (+%.1f SC)" % [item_count, est_sc]
+			else:
+				_prompt_label.text = "[E] Seller (Bag Empty)"
 		else:
-			_prompt_label.text = "[E] Seller (Bag Empty)"
+			_prompt_label.modulate = Color(0.98, 0.92, 0.32, 1.0)
+			_prompt_label.text = "BIN GUIDE • Sell %d Trash (+%.1f SC)" % [item_count, est_sc]
 	else:
 		_prompt_label.visible = false
 

@@ -30,6 +30,7 @@ var perks_panel: Control = null
 var _inventory_slots: Array = []
 var _perk_slot_widgets: Array = []
 var _last_owned_perks_sig: String = ""
+var _golden_hour_live: bool = false
 var _last_quota_bb: String = ""
 var _last_quota_pct: float = -1.0
 var _last_time_text: String = ""
@@ -147,7 +148,16 @@ func _process(delta: float) -> void:
 			var rem_sec: int = int(remaining_seconds) % 60
 			var time_str := "%02d:%02d" % [rem_min, rem_sec]
 			update_time_display(time_str, false, quota_passed and not event_locked)
+			# Live Golden Hour check (final 20 seconds before sunset)
+			var p_ref := get_tree().get_first_node_in_group("player")
+			var gh_now := p_ref != null and ("golden_hour_active" in p_ref) and bool(p_ref.golden_hour_active) and remaining_seconds <= 20.0 and remaining_seconds > 0.0
+			if gh_now != _golden_hour_live:
+				_golden_hour_live = gh_now
+				update_streak(current_streak)
 		else:
+			if _golden_hour_live:
+				_golden_hour_live = false
+				update_streak(current_streak)
 			update_time_display("00:00", true, quota_passed and not event_locked)
 
 	if is_instance_valid(end_day_btn):
@@ -691,9 +701,11 @@ func sync_perks_from_player(player: Node) -> void:
 	if player == null or not ("owned_perks" in player):
 		return
 	var owned: Array = player.owned_perks
+	var start_idx := maxi(0, owned.size() - _perk_slot_widgets.size())
 	for i in range(_perk_slot_widgets.size()):
-		if i < owned.size():
-			equip_perk(i, str(owned[i]))
+		var src_i := start_idx + i
+		if src_i < owned.size():
+			equip_perk(i, str(owned[src_i]))
 		else:
 			_perk_slot_widgets[i].set_empty()
 	_last_owned_perks_sig = ",".join(owned)
@@ -712,22 +724,52 @@ func equip_perk(slot_index: int, perk_id: String) -> void:
 		return
 	var slot: PerkSlotWidget = _perk_slot_widgets[slot_index]
 	match perk_id:
+		# --- 20 Official Figma Mod Cards ---
 		"hivis_vest":
 			slot.set_perk("hivis_vest", "HI-VIS", "COMMON")
 		"can_crusher":
 			slot.set_perk("can_crusher", "CRUSH", "COMMON")
+		"thermos_cocoa":
+			slot.set_perk("thermos_cocoa", "COCOA", "COMMON")
+		"compost_heap":
+			slot.set_perk("compost_heap", "COMPOST", "COMMON")
+		"magnet_glove":
+			slot.set_perk("magnet_glove", "MAGNET", "COMMON")
+		"headlamp":
+			slot.set_perk("headlamp", "LAMP", "COMMON")
+		"bin_labels":
+			slot.set_perk("bin_labels", "LABELS", "COMMON")
 		"piggy_jar":
 			slot.set_perk("piggy_jar", "PIGGY", "UNCOMMON")
+		"safety_net":
+			slot.set_perk("safety_net", "SAFETY", "UNCOMMON")
+		"sorting_savant":
+			slot.set_perk("sorting_savant", "SAVANT", "UNCOMMON")
+		"landfill_tax":
+			slot.set_perk("landfill_tax", "TAX", "UNCOMMON")
+		"metal_detector":
+			slot.set_perk("metal_detector", "DETECT", "UNCOMMON")
+		"pitons_pouch":
+			slot.set_perk("pitons_pouch", "PITONS", "UNCOMMON")
+		"leaf_blower":
+			slot.set_perk("leaf_blower", "BLOWER", "UNCOMMON")
+		"rainbow_run":
+			slot.set_perk("rainbow_run", "RAINBOW", "RARE")
+		"trash_panda_pal":
+			slot.set_perk("trash_panda_pal", "PANDA", "RARE")
+		"rockslide_rider":
+			slot.set_perk("rockslide_rider", "RIDER", "RARE")
+		"golden_grabber":
+			slot.set_perk("golden_grabber", "CLAW", "LEGENDARY")
+		"mountain_goat":
+			slot.set_perk("mountain_goat", "GOAT", "LEGENDARY")
+		"golden_hour":
+			slot.set_perk("golden_hour", "SUNSET", "LEGENDARY")
+		# --- Legacy / Machine Gear Support ---
 		"speed_boots":
 			slot.set_perk("speed_boots", "BOOTS", "COMMON")
-		"magnet_glove":
-			slot.set_perk("magnet_glove", "MAGNET", "UNCOMMON")
 		"big_bag":
 			slot.set_perk("big_bag", "BIG BAG", "COMMON")
-		"golden_hour":
-			slot.set_perk("golden_hour", "GOLDEN", "RARE")
-		"rockslide_rider":
-			slot.set_perk("rockslide_rider", "SLIDE", "UNCOMMON")
 		"critter_compass":
 			slot.set_perk("critter_compass", "COMPASS", "RARE")
 		_:
@@ -736,15 +778,32 @@ func equip_perk(slot_index: int, perk_id: String) -> void:
 
 func update_streak(count: int) -> void:
 	current_streak = count
+	var base_mult := 1.0
 	var per_item_mult := 0.1
+	var daily_bonus := 0.0
+	var landfill_tax := false
 	var player := get_tree().get_first_node_in_group("player") if is_inside_tree() else null
-	if player and "extra_mult_per_item" in player:
-		per_item_mult += float(player.extra_mult_per_item)
-	current_mult = 1.0 + float(count) * per_item_mult
+	if player:
+		if "mountain_goat_active" in player and bool(player.mountain_goat_active):
+			base_mult = 0.5
+		if "extra_mult_per_item" in player:
+			per_item_mult += float(player.extra_mult_per_item)
+		if "daily_bonus_mult" in player:
+			daily_bonus = float(player.daily_bonus_mult)
+		if "landfill_tax_active" in player and bool(player.landfill_tax_active):
+			landfill_tax = true
+
+	var raw_mult: float = base_mult + daily_bonus
+	if not landfill_tax:
+		raw_mult += float(count) * per_item_mult
+	if _golden_hour_live:
+		raw_mult *= 2.0
+	current_mult = maxf(0.5, raw_mult)
 	if is_instance_valid(streak_counter):
 		streak_counter.set_value(current_streak)
 	if is_instance_valid(mult_label):
-		mult_label.text = "MULT: ×%.1f" % current_mult
+		mult_label.text = ("SUNSET ×%.1f" if _golden_hour_live else "MULT: ×%.1f") % current_mult
+		mult_label.add_theme_color_override("font_color", Color(0.58, 0.10, 0.06) if _golden_hour_live else UIAssets.COL_INK)
 
 
 func update_time_display(time_str: String, is_night: bool = false, is_quota_met: bool = false) -> void:

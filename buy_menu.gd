@@ -14,8 +14,9 @@ const UIAssets = preload("res://ui_assets.gd")
 const REROLL_COST: int = 2
 const MAX_DAYS: int = 8
 
-# Perk pool definition matching game balance and mockups
+# Full 20-card Mod Shop pool matching Figma Card-UI (all_cards_collection_v3_shop_1) 1:1
 const PERK_POOL: Array[Dictionary] = [
+	# --- COMMON (7) ---
 	{
 		"id": "hivis_vest",
 		"name": "HI-VIS VEST",
@@ -35,6 +36,52 @@ const PERK_POOL: Array[Dictionary] = [
 		"icon": "crusher"
 	},
 	{
+		"id": "thermos_cocoa",
+		"name": "THERMOS OF COCOA",
+		"rarity": "COMMON",
+		"cost": 4,
+		"serial": "SCRAP-ID // 03-COCOA",
+		"desc": "Tambahan waktu +10 detik di setiap hari patroli sebelum senja tiba.",
+		"icon": "cocoa"
+	},
+	{
+		"id": "compost_heap",
+		"name": "COMPOST HEAP",
+		"rarity": "COMMON",
+		"cost": 5,
+		"serial": "SCRAP-ID // 04-COMPOST",
+		"desc": "Tiap sampah Organik memberi bonus +0.2 Mult hingga akhir hari.",
+		"icon": "compost"
+	},
+	{
+		"id": "magnet_glove",
+		"name": "MAGNET GLOVES",
+		"rarity": "COMMON",
+		"cost": 6,
+		"serial": "SCRAP-ID // 05-MAGNET",
+		"desc": "Sampah dalam radius 1.5m tertarik otomatis ke capit Grabber.",
+		"icon": "magnet"
+	},
+	{
+		"id": "headlamp",
+		"name": "HEADLAMP",
+		"rarity": "COMMON",
+		"cost": 4,
+		"serial": "SCRAP-ID // 06-LAMP",
+		"desc": "Sampah dalam radius 5 meter teridentifikasi otomatis tanpa perlu cek manual.",
+		"icon": "lamp"
+	},
+	{
+		"id": "bin_labels",
+		"name": "BIN LABELS",
+		"rarity": "COMMON",
+		"cost": 4,
+		"serial": "SCRAP-ID // 07-LABELS",
+		"desc": "Saat memegang sampah, tong sampah yang cocok menyala terang memandu.",
+		"icon": "labels"
+	},
+	# --- UNCOMMON (7) ---
+	{
 		"id": "piggy_jar",
 		"name": "PIGGY JAR",
 		"rarity": "UNCOMMON",
@@ -44,31 +91,114 @@ const PERK_POOL: Array[Dictionary] = [
 		"icon": "piggy"
 	},
 	{
-		"id": "speed_boots",
-		"name": "SPEED BOOTS",
-		"rarity": "COMMON",
-		"cost": 3,
-		"serial": "SCRAP-ID // 04-BOOT",
-		"desc": "Kecepatan bergerak naik +20%. Lari lebih cepat bersihkan area.",
-		"icon": "boots"
-	},
-	{
-		"id": "magnet_glove",
-		"name": "MAGNET GLOVE",
+		"id": "safety_net",
+		"name": "SAFETY NET",
 		"rarity": "UNCOMMON",
 		"cost": 7,
-		"serial": "SCRAP-ID // 05-MAGN",
-		"desc": "Jangkauan pickup bertambah +2m. Raih sampah dari kejauhan.",
-		"icon": "magnet"
+		"serial": "SCRAP-ID // 09-NET",
+		"desc": "Jatuh pertama tiap hari tidak mereset streak dan tas tidak tumpah.",
+		"icon": "net"
 	},
 	{
-		"id": "big_bag",
-		"name": "BIG BAG",
-		"rarity": "COMMON",
-		"cost": 4,
-		"serial": "SCRAP-ID // 06-BAG",
-		"desc": "Kapasitas trash bag bertambah +10 slot. Tampung lebih banyak.",
-		"icon": "bag"
+		"id": "sorting_savant",
+		"name": "SORTING SAVANT",
+		"rarity": "UNCOMMON",
+		"cost": 7,
+		"serial": "SCRAP-ID // 10-SAVANT",
+		"desc": "Setiap sortir ke-5 benar beruntun bernilai x3.0 kg langsung masuk kuota!",
+		"icon": "savant"
+	},
+	{
+		"id": "landfill_tax",
+		"name": "LANDFILL TAX",
+		"rarity": "UNCOMMON",
+		"cost": 7,
+		"serial": "SCRAP-ID // 11-TAX",
+		"desc": "Sampah Umum bernilai x2.0 kg lebih berat, namun tanpa streak.",
+		"icon": "tax"
+	},
+	{
+		"id": "metal_detector",
+		"name": "METAL DETECTOR",
+		"rarity": "UNCOMMON",
+		"cost": 7,
+		"serial": "SCRAP-ID // 12-DETECTOR",
+		"desc": "Sampah Logam terkubur radius 8m menyala tampak tembus pandang di tebing.",
+		"icon": "detector"
+	},
+	{
+		"id": "pitons_pouch",
+		"name": "PITONS POUCH",
+		"rarity": "UNCOMMON",
+		"cost": 6,
+		"serial": "SCRAP-ID // 13-PITONS",
+		"desc": "Pasang hingga 2 jangkar tebing per hari [F]; saat jatuh aman tersangkut di tebing.",
+		"icon": "pitons"
+	},
+	{
+		"id": "leaf_blower",
+		"name": "LEAF BLOWER",
+		"rarity": "UNCOMMON",
+		"cost": 7,
+		"serial": "SCRAP-ID // 14-BLOWER",
+		"desc": "Skill Aktif [V] (CD 20s): Tembakkan angin kencang tiup sampah ringan tebing.",
+		"icon": "blower"
+	},
+	# --- RARE (3) ---
+	{
+		"id": "rainbow_run",
+		"name": "RAINBOW RUN",
+		"rarity": "RARE",
+		"cost": 9,
+		"serial": "SCRAP-ID // 15-RAINBOW",
+		"desc": "Sortir 5 jenis sampah berbeda berturut-turut: jenis ke-5 bernilai x4.0 kg!",
+		"icon": "rainbow"
+	},
+	{
+		"id": "trash_panda_pal",
+		"name": "TRASH PANDA PAL",
+		"rarity": "RARE",
+		"cost": 10,
+		"serial": "SCRAP-ID // 16-PANDA",
+		"desc": "Seekor kawan rakun bantu sortir 1 sampah otomatis tiap 6 detik!",
+		"icon": "panda"
+	},
+	{
+		"id": "rockslide_rider",
+		"name": "ROCKSLIDE RIDER",
+		"rarity": "RARE",
+		"cost": 9,
+		"serial": "SCRAP-ID // 17-RIDER",
+		"desc": "Tiap longsor dihindari: memberi bonus +0.5 Mult permanen hari itu!",
+		"icon": "rider"
+	},
+	# --- LEGENDARY (3) ---
+	{
+		"id": "golden_grabber",
+		"name": "GOLDEN GRABBER",
+		"rarity": "LEGENDARY",
+		"cost": 14,
+		"serial": "SCRAP-ID // 18-GOLDCLAW",
+		"desc": "Sampah Raksasa (Bulky) bobot besar dihitung x3.0 kg bobot!",
+		"icon": "goldclaw"
+	},
+	{
+		"id": "mountain_goat",
+		"name": "MOUNTAIN GOAT",
+		"rarity": "LEGENDARY",
+		"cost": 14,
+		"serial": "SCRAP-ID // 19-GOAT",
+		"desc": "Kebal slip & panjat +30%, namun Multiplier awal dimulai dari x0.5.",
+		"icon": "goat"
+	},
+	{
+		"id": "golden_hour",
+		"name": "GOLDEN HOUR",
+		"rarity": "LEGENDARY",
+		"cost": 16,
+		"serial": "SCRAP-ID // 20-SUNSET",
+		"desc": "Multiplier x2.0 LIPAT selama 20 detik terakhir sebelum senja berakhir!",
+		"icon": "sunset"
 	},
 ]
 
@@ -462,11 +592,37 @@ func _refresh_offers() -> void:
 		if not (p.get("id", "") in owned_ids):
 			unowned.append(p)
 
-	unowned.shuffle()
-
-	var count: int = mini(3, unowned.size())
-	for i in range(count):
-		_current_offers.append(unowned[i])
+	# Rarity-weighted draw across all 20 Mod Cards (scales Rare/Legendary odds on later days)
+	var cur_day: int = _dnc.current_day if _dnc != null else 1
+	var pool_left: Array[Dictionary] = unowned.duplicate()
+	var target_count: int = mini(3, pool_left.size())
+	for _slot in range(target_count):
+		var total_w: float = 0.0
+		var weights: Array[float] = []
+		for p in pool_left:
+			var r := str(p.get("rarity", "COMMON")).to_upper()
+			var w := 48.0
+			match r:
+				"COMMON":
+					w = 48.0 if cur_day <= 3 else 36.0
+				"UNCOMMON":
+					w = 34.0
+				"RARE":
+					w = 13.0 if cur_day <= 3 else 20.0
+				"LEGENDARY":
+					w = 5.0 if cur_day <= 3 else 12.0
+			weights.append(w)
+			total_w += w
+		var roll := randf() * total_w
+		var picked_idx := 0
+		var acc := 0.0
+		for i in range(pool_left.size()):
+			acc += weights[i]
+			if roll <= acc:
+				picked_idx = i
+				break
+		_current_offers.append(pool_left[picked_idx])
+		pool_left.remove_at(picked_idx)
 
 	while _current_offers.size() < 3 and PERK_POOL.size() > 0:
 		var p = PERK_POOL[_current_offers.size() % PERK_POOL.size()]
@@ -606,29 +762,100 @@ func _apply_perk_effect(perk_id: String) -> void:
 		"hivis_vest":
 			if "extra_mult_per_item" in _player:
 				_player.extra_mult_per_item += 0.15
-			var hud = get_tree().get_first_node_in_group("game_hud")
-			if hud and hud.has_method("update_streak") and "current_streak" in hud:
-				hud.update_streak(hud.current_streak)
 		"can_crusher":
 			if "metal_weight_multiplier" in _player:
 				_player.metal_weight_multiplier = maxf(float(_player.metal_weight_multiplier), 1.5)
+		"thermos_cocoa":
+			if "thermos_cocoa_bonus_sec" in _player:
+				_player.thermos_cocoa_bonus_sec += 10.0
+			if _dnc != null and "day_duration_seconds" in _dnc:
+				_dnc.day_duration_seconds += 10.0
+		"compost_heap":
+			if "compost_heap_active" in _player:
+				_player.compost_heap_active = true
+		"magnet_glove":
+			if "pickup_range_bonus" in _player:
+				_player.pickup_range_bonus += 1.5
+			if "magnet_pull_active" in _player:
+				_player.magnet_pull_active = true
+			if "pickup_distance" in _player:
+				_player.pickup_distance += 1.5
+				if "pickup_ray" in _player and is_instance_valid(_player.pickup_ray):
+					_player.pickup_ray.target_position = Vector3(0, 0, -float(_player.pickup_distance))
+		"headlamp":
+			if "headlamp_active" in _player:
+				_player.headlamp_active = true
+			if _player.has_method("_enable_headlamp"):
+				_player._enable_headlamp()
+		"bin_labels":
+			if "bin_labels_active" in _player:
+				_player.bin_labels_active = true
 		"piggy_jar":
 			if "piggy_jar_active" in _player:
 				_player.piggy_jar_active = true
+		"safety_net":
+			if "safety_net_active" in _player:
+				_player.safety_net_active = true
+			if "safety_net_used_today" in _player:
+				_player.safety_net_used_today = false
+		"sorting_savant":
+			if "sorting_savant_active" in _player:
+				_player.sorting_savant_active = true
+		"landfill_tax":
+			if "landfill_tax_active" in _player:
+				_player.landfill_tax_active = true
+		"metal_detector":
+			if "metal_detector_active" in _player:
+				_player.metal_detector_active = true
+		"pitons_pouch":
+			if "pitons_pouch_active" in _player:
+				_player.pitons_pouch_active = true
+			if "pitons_remaining" in _player:
+				_player.pitons_remaining = 2
+		"leaf_blower":
+			if "leaf_blower_active" in _player:
+				_player.leaf_blower_active = true
+			if "leaf_blower_cooldown" in _player:
+				_player.leaf_blower_cooldown = 0.0
+		"rainbow_run":
+			if "rainbow_run_active" in _player:
+				_player.rainbow_run_active = true
+		"trash_panda_pal":
+			if "trash_panda_active" in _player:
+				_player.trash_panda_active = true
+		"rockslide_rider":
+			if "rockslide_rider_active" in _player:
+				_player.rockslide_rider_active = true
+		"golden_grabber":
+			if "golden_grabber_active" in _player:
+				_player.golden_grabber_active = true
+			if _player.has_method("_apply_golden_grabber_visual"):
+				_player._apply_golden_grabber_visual()
+		"mountain_goat":
+			if "mountain_goat_active" in _player:
+				_player.mountain_goat_active = true
+			if "base_speed" in _player:
+				_player.base_speed *= 1.3
+			if "sprint_speed" in _player:
+				_player.sprint_speed *= 1.3
+			if "jump_velocity" in _player:
+				_player.jump_velocity *= 1.2
+			if _player is CharacterBody3D:
+				_player.floor_max_angle = deg_to_rad(62.0)
+		"golden_hour":
+			if "golden_hour_active" in _player:
+				_player.golden_hour_active = true
 		"speed_boots":
 			if "base_speed" in _player:
 				_player.base_speed *= 1.2
 			if "sprint_speed" in _player:
 				_player.sprint_speed *= 1.2
-		"magnet_glove":
-			if "pickup_range_bonus" in _player:
-				_player.pickup_range_bonus += 2.0
-			if "pickup_distance" in _player:
-				_player.pickup_distance += 2.0
-				if "pickup_ray" in _player and is_instance_valid(_player.pickup_ray):
-					_player.pickup_ray.target_position = Vector3(0, 0, -float(_player.pickup_distance))
 		"big_bag":
 			if "max_bag_capacity" in _player and int(_player.max_bag_capacity) > 0:
 				_player.max_bag_capacity += 10
-			if _player.has_method("_update_hud"):
-				_player._update_hud()
+
+	var hud = get_tree().get_first_node_in_group("game_hud")
+	if hud and hud.has_method("update_streak") and "current_streak" in hud:
+		hud.update_streak(hud.current_streak)
+	if _player.has_method("_update_hud"):
+		_player._update_hud()

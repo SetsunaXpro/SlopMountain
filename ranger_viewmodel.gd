@@ -79,14 +79,17 @@ func _build_first_person_grabber() -> void:
 	_trigger_lever = _add_box(_claw_pivot, Vector3(0.022, 0.065, 0.024), Vector3(0.0, -0.035, -0.065), Vector3(deg_to_rad(-18.0), 0.0, 0.0), mat_dark)
 
 	# 3. Brushed Aluminum Grabber Boom & Status LED Collar
-	_add_cyl(_claw_pivot, 0.016, 0.019, 0.38, Vector3(0.0, 0.022, -0.24), Vector3(deg_to_rad(90.0), 0.0, 0.0), mat_metal)
-	_add_cyl(_claw_pivot, 0.024, 0.024, 0.045, Vector3(0.0, 0.022, -0.14), Vector3(deg_to_rad(90.0), 0.0, 0.0), mat_orange)
+	var boom_m := _add_cyl(_claw_pivot, 0.016, 0.019, 0.38, Vector3(0.0, 0.022, -0.24), Vector3(deg_to_rad(90.0), 0.0, 0.0), mat_metal)
+	boom_m.name = "GrabberBoom"
+	var collar_m := _add_cyl(_claw_pivot, 0.024, 0.024, 0.045, Vector3(0.0, 0.022, -0.14), Vector3(deg_to_rad(90.0), 0.0, 0.0), mat_orange)
+	collar_m.name = "GrabberCollar"
 	_add_box(_claw_pivot, Vector3(0.068, 0.040, 0.056), Vector3(0.0, 0.022, -0.43), Vector3.ZERO, mat_dark)
 	# Glowing Status LED strip on top of claw housing
 	_add_box(_claw_pivot, Vector3(0.036, 0.014, 0.032), Vector3(0.0, 0.046, -0.425), Vector3.ZERO, _led_mat)
 
 	# 4. Dual Articulated Pincer Jaws
 	_jaw_left = Node3D.new()
+	_jaw_left.name = "JawLeft"
 	_jaw_left.position = Vector3(-0.026, 0.022, -0.45)
 	_claw_pivot.add_child(_jaw_left)
 	_add_box(_jaw_left, Vector3(0.016, 0.026, 0.095), Vector3(-0.014, 0.0, -0.042), Vector3(0.0, deg_to_rad(18.0), 0.0), mat_metal)
@@ -94,6 +97,7 @@ func _build_first_person_grabber() -> void:
 	_add_box(_jaw_left, Vector3(0.014, 0.032, 0.042), Vector3(-0.006, 0.0, -0.118), Vector3(0.0, deg_to_rad(-24.0), 0.0), mat_rubber)
 
 	_jaw_right = Node3D.new()
+	_jaw_right.name = "JawRight"
 	_jaw_right.position = Vector3(0.026, 0.022, -0.45)
 	_claw_pivot.add_child(_jaw_right)
 	_add_box(_jaw_right, Vector3(0.016, 0.026, 0.095), Vector3(0.014, 0.0, -0.042), Vector3(0.0, deg_to_rad(-18.0), 0.0), mat_metal)

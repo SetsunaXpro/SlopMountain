@@ -87,15 +87,47 @@ var daily_items_bagged: int = 0
 var day_start_slop_credit: float = 0.0
 
 # ===========================================================================
-# Perk / Mod variables  (set by BuyMenu when player purchases upgrades)
+# Perk / Mod variables  (set by BuyMenu when player purchases upgrades — 20 Figma Mods)
 # ===========================================================================
 ## Extra score multiplier bonus added per item correctly sorted (HI-VIS VEST)
 var extra_mult_per_item: float = 0.0
 ## Weight multiplier for metal/can items toward quota (CAN CRUSHER)
 var metal_weight_multiplier: float = 1.0
-## Whether Piggy Jar end-of-day interest is active
+## Daily additive multiplier bonus (COMPOST HEAP + ROCKSLIDE RIDER, resets each morning)
+var daily_bonus_mult: float = 0.0
+## Cumulative bonus patrol seconds per day (THERMOS OF COCOA)
+var thermos_cocoa_bonus_sec: float = 0.0
+## Passive & active flags for all 20 Figma Mod Cards
+var compost_heap_active: bool = false
+var magnet_pull_active: bool = false
+var headlamp_active: bool = false
+var bin_labels_active: bool = false
 var piggy_jar_active: bool = false
-## Bonus pickup range added on top of base (MAGNET GLOVE)
+var safety_net_active: bool = false
+var safety_net_used_today: bool = false
+var sorting_savant_active: bool = false
+var sorted_items_streak_count: int = 0
+var landfill_tax_active: bool = false
+var metal_detector_active: bool = false
+var pitons_pouch_active: bool = false
+var pitons_remaining: int = 0
+var _piton_has_anchor: bool = false
+var _piton_anchor_pos: Vector3 = Vector3.ZERO
+var _piton_marker: MeshInstance3D = null
+var leaf_blower_active: bool = false
+var leaf_blower_cooldown: float = 0.0
+var rainbow_run_active: bool = false
+var rainbow_recent_types: Array[String] = []
+var trash_panda_active: bool = false
+var _trash_panda_timer: float = 0.0
+var rockslide_rider_active: bool = false
+var _rockslide_rider_cd: float = 0.0
+var golden_grabber_active: bool = false
+var mountain_goat_active: bool = false
+var golden_hour_active: bool = false
+var _headlamp_light: SpotLight3D = null
+var _mod_scan_timer: float = 0.0
+## Bonus pickup range added on top of base (MAGNET GLOVES)
 var pickup_range_bonus: float = 0.0
 ## Tracks which perks have been purchased (prevents duplicate buys)
 var owned_perks: Array[String] = []
@@ -492,6 +524,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				build_rotation_deg += deg_to_rad(45.0)
 			elif event.keycode == KEY_G:
 				toggle_equip_trash_grenade()
+			elif event.keycode == KEY_F and pitons_pouch_active:
+				_plant_piton_anchor()
+			elif event.keycode == KEY_V and leaf_blower_active:
+				_trigger_leaf_blower()
 			elif event.keycode == KEY_N:
 				var dnc = get_tree().get_first_node_in_group("day_night_cycle")
 				if dnc and not dnc.is_night and not dnc.is_waiting_for_day_start:
@@ -597,6 +633,7 @@ func _physics_process(delta: float) -> void:
 	_process_action_cooldown(delta)
 	_process_hold_pickup(delta)
 	_process_end_day_hold(delta)
+	_process_mod_perks(delta)
 	_update_aim_prompt()
 
 	if NetworkManager.is_multiplayer_active():
@@ -649,9 +686,16 @@ func _physics_process(delta: float) -> void:
 	# Use velocity to actually move
 	move_and_slide()
 
-	# Trigger viewmodel landing dip when touching down from a fall
+	# Trigger viewmodel landing dip + Safety Net / Pitons Pouch protection on hard falls
 	var on_floor_now := is_on_floor()
 	if on_floor_now and not _was_on_floor_prev and _prev_fall_speed < -3.5:
+		if pitons_pouch_active and _piton_has_anchor and _prev_fall_speed < -13.0:
+			global_position = _piton_anchor_pos + Vector3(0.0, 0.35, 0.0)
+			velocity = Vector3.ZERO
+			_show_feedback("Pitons Pouch caught your fall! Back at cliff anchor.", "pitons_pouch")
+		elif safety_net_active and not safety_net_used_today and _prev_fall_speed < -11.0:
+			safety_net_used_today = true
+			_show_feedback("Safety Net cushioned fall! Streak & bag protected.", "safety_net")
 		if is_instance_valid(_viewmodel) and _viewmodel.has_method("trigger_land_bump"):
 			_viewmodel.trigger_land_bump(clampf(-_prev_fall_speed / 9.0, 0.4, 1.3))
 	_was_on_floor_prev = on_floor_now
@@ -1542,6 +1586,24 @@ func _update_aim_prompt() -> void:
 			_set_aim_prompt("[L-Click] Pick Up", Color(0.35, 1.0, 0.55, 0.95))
 			return
 
+	# Headlamp passive auto-identify: detects closest trash within 5m even without dead-center aim
+	if headlamp_active and not held_object:
+		var best_t: Node3D = null
+		var best_d := 5.0
+		var cam_fwd := -head.global_basis.z.normalized()
+		for cand in _find_nearby_trash_bodies(5.0):
+			var to_c := cand.global_position - head.global_position
+			var d := to_c.length()
+			if d < best_d and d > 0.15 and cam_fwd.dot(to_c / d) > 0.45:
+				best_d = d
+				best_t = cand
+		if best_t != null:
+			var t_name: String = str(best_t.get("item_id")).capitalize() if "item_id" in best_t else best_t.name
+			var t_wt: float = _get_object_weight(best_t)
+			_current_aim_state = 1
+			_set_aim_prompt("HEADLAMP: %s (%.1fkg | %.1fm)" % [t_name, t_wt, best_d], Color(0.98, 0.90, 0.42, 0.96))
+			return
+
 	_current_aim_state = 0
 	if _hud_prompt_label.visible:
 		_hud_prompt_label.visible = false
@@ -1619,6 +1681,15 @@ func on_new_day_started() -> void:
 	day_start_slop_credit = slop_credit
 	daily_items_bagged = 0
 	daily_sc_earned = 0.0
+	daily_bonus_mult = 0.0
+	safety_net_used_today = false
+	if pitons_pouch_active:
+		pitons_remaining = 2
+	_piton_has_anchor = false
+	if is_instance_valid(_piton_marker):
+		_piton_marker.queue_free()
+		_piton_marker = null
+	rainbow_recent_types.clear()
 	_update_hud()
 	_show_feedback("☀️ Good morning! New day has begun.")
 
@@ -1655,11 +1726,46 @@ func reset_for_new_run() -> void:
 	has_compass = false
 	extra_mult_per_item = 0.0
 	metal_weight_multiplier = 1.0
+	daily_bonus_mult = 0.0
+	thermos_cocoa_bonus_sec = 0.0
+	compost_heap_active = false
+	magnet_pull_active = false
+	headlamp_active = false
+	bin_labels_active = false
 	piggy_jar_active = false
+	safety_net_active = false
+	safety_net_used_today = false
+	sorting_savant_active = false
+	sorted_items_streak_count = 0
+	landfill_tax_active = false
+	metal_detector_active = false
+	pitons_pouch_active = false
+	pitons_remaining = 0
+	_piton_has_anchor = false
+	if is_instance_valid(_piton_marker):
+		_piton_marker.queue_free()
+		_piton_marker = null
+	leaf_blower_active = false
+	leaf_blower_cooldown = 0.0
+	rainbow_run_active = false
+	rainbow_recent_types.clear()
+	trash_panda_active = false
+	_trash_panda_timer = 0.0
+	rockslide_rider_active = false
+	_rockslide_rider_cd = 0.0
+	golden_grabber_active = false
+	_apply_golden_grabber_visual(false)
+	mountain_goat_active = false
+	golden_hour_active = false
+	if is_instance_valid(_headlamp_light):
+		_headlamp_light.queue_free()
+		_headlamp_light = null
 	pickup_range_bonus = 0.0
 	pickup_distance = 5.0
 	base_speed = 7.0
 	sprint_speed = 10.0
+	jump_velocity = 4.5
+	floor_max_angle = deg_to_rad(45.0)
 	max_bag_capacity = 0
 	selected_hotbar_slot = 0
 	selected_machine_index = 0
@@ -2731,6 +2837,191 @@ func _update_machine_hotbar() -> void:
 			style.border_color = Color(0.32, 0.37, 0.43, 1.0)
 
 		_build_indicator_panel.add_theme_stylebox_override("panel", style)
+
+
+# ===========================================================================
+# 20 Figma Mod Card Runtime Mechanics
+# ===========================================================================
+
+func _find_nearby_trash_bodies(radius: float) -> Array[RigidBody3D]:
+	var out: Array[RigidBody3D] = []
+	var r2 := radius * radius
+	var seen := {}
+	for grp in ["trash", "collectible", "compacted"]:
+		for n in get_tree().get_nodes_in_group(grp):
+			if n is RigidBody3D and is_instance_valid(n) and not n.is_queued_for_deletion() and n != held_object and not seen.has(n):
+				seen[n] = true
+				if n.global_position.distance_squared_to(global_position) <= r2:
+					out.append(n)
+	if out.is_empty():
+		var space := get_world_3d().direct_space_state
+		if space:
+			var sp := SphereShape3D.new()
+			sp.radius = radius
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = sp
+			q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3(0.0, 0.8, 0.0))
+			q.exclude = [get_rid()]
+			for hit in space.intersect_shape(q, 24):
+				var col = hit.get("collider")
+				if col is RigidBody3D and is_trash_object(col) and col != held_object and not seen.has(col):
+					seen[col] = true
+					out.append(col)
+	return out
+
+
+func _process_mod_perks(delta: float) -> void:
+	if leaf_blower_cooldown > 0.0:
+		leaf_blower_cooldown = maxf(0.0, leaf_blower_cooldown - delta)
+	if _rockslide_rider_cd > 0.0:
+		_rockslide_rider_cd = maxf(0.0, _rockslide_rider_cd - delta)
+
+	# 1. Magnet Gloves: gently pull loose trash within 1.5m toward the Grabber Claw
+	if magnet_pull_active and not held_object:
+		var pull_target := head.global_position + (-head.global_basis.z * 0.9) + Vector3(0.0, -0.25, 0.0)
+		for body in _find_nearby_trash_bodies(1.65):
+			if not body.freeze:
+				var dir := pull_target - body.global_position
+				var dist := dir.length()
+				if dist > 0.25:
+					body.apply_central_force((dir / dist) * 14.0 * body.mass)
+
+	# 2. Rockslide Rider: award +0.5 daily Mult when surfing steep downhill slopes fast
+	if rockslide_rider_active and _rockslide_rider_cd <= 0.0 and is_on_floor():
+		var fn := get_floor_normal()
+		var slope_deg := rad_to_deg(acos(clampf(fn.dot(Vector3.UP), -1.0, 1.0)))
+		var horiz_spd := Vector2(velocity.x, velocity.z).length()
+		if slope_deg >= 20.0 and horiz_spd >= base_speed * 0.85:
+			_rockslide_rider_cd = 8.0
+			daily_bonus_mult += 0.5
+			if is_instance_valid(game_hud):
+				game_hud.update_streak(game_hud.current_streak)
+			_show_feedback("Rockslide Rider! +0.5 Mult bonus (×%.1f)" % (game_hud.current_mult if is_instance_valid(game_hud) else 1.5), "rockslide_rider")
+
+	# 3. Trash Panda Pal: auto-collect 1 nearby trash item every 6 seconds
+	if trash_panda_active:
+		_trash_panda_timer += delta
+		if _trash_panda_timer >= 6.0:
+			_trash_panda_timer = 0.0
+			if max_bag_capacity <= 0 or total_items_in_bag < max_bag_capacity:
+				var nearby := _find_nearby_trash_bodies(10.0)
+				if not nearby.is_empty():
+					var best: RigidBody3D = nearby[0]
+					var best_d := best.global_position.distance_squared_to(global_position)
+					for b in nearby:
+						var d := b.global_position.distance_squared_to(global_position)
+						if d < best_d:
+							best_d = d
+							best = b
+					bag_object(best)
+					_show_feedback("Trash Panda Pal collected 1 trash for you!", "trash_panda_pal")
+
+	# 4. Metal Detector: highlight metal trash within 8m every 0.35s
+	if metal_detector_active:
+		_mod_scan_timer += delta
+		if _mod_scan_timer >= 0.35:
+			_mod_scan_timer = 0.0
+			for body in _find_nearby_trash_bodies(8.0):
+				var id_l: String = (str(body.get("item_id")) if "item_id" in body else str(body.name)).to_lower()
+				if id_l.contains("can") or id_l.contains("metal") or id_l.contains("kaleng") or id_l.contains("tin"):
+					for mi in body.find_children("*", "MeshInstance3D", true, false):
+						if mi is MeshInstance3D and not mi.has_meta("_md_glow"):
+							mi.set_meta("_md_glow", true)
+							var mat := StandardMaterial3D.new()
+							mat.albedo_color = Color(0.98, 0.84, 0.32, 0.45)
+							mat.emission_enabled = true
+							mat.emission = Color(1.0, 0.82, 0.25)
+							mat.emission_energy_multiplier = 1.6
+							mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+							mat.no_depth_test = true
+							mi.material_overlay = mat
+
+
+func _enable_headlamp() -> void:
+	if is_instance_valid(_headlamp_light) or not is_instance_valid(head):
+		return
+	_headlamp_light = SpotLight3D.new()
+	_headlamp_light.name = "RangerHeadlamp"
+	_headlamp_light.position = Vector3(0.0, 0.08, -0.15)
+	_headlamp_light.light_color = Color(1.0, 0.94, 0.78)
+	_headlamp_light.light_energy = 1.8
+	_headlamp_light.spot_range = 16.0
+	_headlamp_light.spot_angle = 36.0
+	head.add_child(_headlamp_light)
+
+
+func _apply_golden_grabber_visual(enabled: bool = true) -> void:
+	if not is_instance_valid(_viewmodel):
+		return
+	var gold_mat: StandardMaterial3D = null
+	if enabled:
+		gold_mat = StandardMaterial3D.new()
+		gold_mat.albedo_color = Color(0.99, 0.80, 0.20)
+		gold_mat.metallic = 0.85
+		gold_mat.roughness = 0.22
+		gold_mat.emission_enabled = true
+		gold_mat.emission = Color(0.65, 0.45, 0.06)
+		gold_mat.emission_energy_multiplier = 0.28
+	for target_name in ["GrabberBoom", "GrabberCollar", "JawLeft", "JawRight"]:
+		var node := _viewmodel.find_child(target_name, true, false)
+		if node is MeshInstance3D:
+			if enabled:
+				if not node.has_meta("_orig_mat"):
+					node.set_meta("_orig_mat", node.material_override)
+				node.material_override = gold_mat
+			elif node.has_meta("_orig_mat"):
+				node.material_override = node.get_meta("_orig_mat")
+		elif node != null:
+			for ch in node.get_children():
+				if ch is MeshInstance3D:
+					if enabled:
+						if not ch.has_meta("_orig_mat"):
+							ch.set_meta("_orig_mat", ch.material_override)
+						ch.material_override = gold_mat
+					elif ch.has_meta("_orig_mat"):
+						ch.material_override = ch.get_meta("_orig_mat")
+
+
+func _plant_piton_anchor() -> void:
+	if pitons_remaining <= 0:
+		_show_feedback("No cliff pitons left today (resets tomorrow)!", "pitons_pouch")
+		return
+	pitons_remaining -= 1
+	_piton_has_anchor = true
+	_piton_anchor_pos = global_position
+	if is_instance_valid(_piton_marker):
+		_piton_marker.queue_free()
+	_piton_marker = MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.06
+	cyl.bottom_radius = 0.02
+	cyl.height = 0.42
+	_piton_marker.mesh = cyl
+	var pm := StandardMaterial3D.new()
+	pm.albedo_color = Color(0.96, 0.72, 0.18)
+	pm.emission_enabled = true
+	pm.emission = Color(0.96, 0.65, 0.12)
+	pm.emission_energy_multiplier = 0.9
+	_piton_marker.material_override = pm
+	get_tree().current_scene.add_child(_piton_marker)
+	_piton_marker.global_position = _piton_anchor_pos + Vector3(0.0, 0.21, 0.0)
+	_show_feedback("Cliff Piton anchored! (%d left today)" % pitons_remaining, "pitons_pouch")
+
+
+func _trigger_leaf_blower() -> void:
+	if leaf_blower_cooldown > 0.0:
+		_show_feedback("Leaf Blower recharging (%.0fs)..." % ceilf(leaf_blower_cooldown), "leaf_blower")
+		return
+	leaf_blower_cooldown = 20.0
+	var fwd := -head.global_basis.z.normalized()
+	var blown := 0
+	for body in _find_nearby_trash_bodies(10.0):
+		var to_b := body.global_position - head.global_position
+		if to_b.length() > 0.1 and fwd.dot(to_b.normalized()) > 0.35:
+			body.freeze = false
+			body.apply_central_impulse((fwd + Vector3(0.0, 0.35, 0.0)).normalized() * 11.0 * body.mass)
+			blown += 1
+	_show_feedback("Leaf Blower gust fired! (%d trash pushed | CD 20s)" % blown, "leaf_blower")
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
