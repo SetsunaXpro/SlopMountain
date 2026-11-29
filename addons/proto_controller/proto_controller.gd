@@ -152,8 +152,11 @@ const HOTBAR_GRID_SLOTS: int = 6
 var selected_hotbar_slot: int = 0
 var has_compass: bool = false
 var _compass_label: Label = null
+var _last_compass_text: String = ""
+var _last_compass_col: Color = Color(-1, -1, -1)
 var _wallhack_timer: float = 0.0
 var _wallhack_pulse_active: bool = false
+var _wallhack_overlays_active: bool = false
 var _wallhack_overridden: Array = []
 var has_summit_flag: bool = false
 var _held_flag_node: Node3D = null
@@ -201,8 +204,8 @@ signal item_bagged(item_id: String, value: float, total_sc: float)
 @export var grenade_spin_speed: float = 14.0
 ## Offset relative to head for the ready position (bottom-right grenade hand pose)
 @export var ready_offset: Vector3 = Vector3(0.35, -0.28, -0.65)
-## If true, throwing an equipped item deducts its value from SlopCredit
-@export var throw_costs_credit: bool = true
+## If true, throwing an equipped item deducts its value from SlopCredit (false: SC is only earned on NPC sale)
+@export var throw_costs_credit: bool = false
 
 var is_trash_grenade_equipped: bool = false
 var equipped_trash_data: Dictionary = {}
@@ -246,6 +249,8 @@ var _hud_sc_label: Label = null
 var _hud_bag_label: Label = null
 var _hud_equipped_label: Label = null
 var _hud_prompt_label: Label = null
+var _last_prompt_text: String = ""
+var _last_prompt_col: Color = Color(-1, -1, -1)
 var _hud_toast_label: Label = null
 var _hud_toast_tween: Tween = null
 var _action_bar: ProgressBar = null
@@ -708,34 +713,23 @@ func bag_object(object: Node) -> void:
 		is_trash_grenade_equipped = false
 		equipped_trash_data = {}
 
-	# Add to inventory & SlopCredit (apply Can Crusher metal multiplier + streak mult)
-	var mult: float = 1.0
-	if is_instance_valid(game_hud):
-		mult = game_hud.current_mult
-	var id_lower := id.to_lower()
-	var is_metal := id_lower.contains("can") or id_lower.contains("metal") or id_lower.contains("kaleng") or id_lower.contains("besi") or id_lower.contains("tin")
-	var metal_bonus := metal_weight_multiplier if is_metal else 1.0
-	var final_val: float = val * mult * metal_bonus
-
+	# Add to trash bag inventory only — SlopCredit & Daily Quota are awarded when sold at an NPC Kiosk ([E])!
 	trash_bag[id] = trash_bag.get(id, 0) + 1
 	trash_inventory_items.append({
 		"id": id,
-		"value": final_val,
+		"value": val,
 		"weight": w,
 		"scene_path": scene_path
 	})
 	total_items_in_bag += 1
-	slop_credit += final_val
 	daily_items_bagged += 1
-	daily_sc_earned += final_val
 
-	slop_credit_changed.emit(slop_credit, final_val)
-	item_bagged.emit(id, final_val, slop_credit)
+	item_bagged.emit(id, 0.0, slop_credit)
 
-	if mult > 1.0:
-		_show_feedback("+%.1f SC (%s - %.1fkg | ×%.1f)" % [final_val, id.capitalize(), w, mult])
+	if max_bag_capacity > 0:
+		_show_feedback("🎒 Bagged %s (%.1fkg | %d/%d) — Sell at NPC [E]" % [id.capitalize(), w, total_items_in_bag, max_bag_capacity])
 	else:
-		_show_feedback("+%.1f SC (%s - %.1fkg)" % [final_val, id.capitalize(), w])
+		_show_feedback("🎒 Bagged %s (%.1fkg | %d in bag) — Sell at NPC [E]" % [id.capitalize(), w, total_items_in_bag])
 	_update_hud()
 
 	# Remove from world
@@ -1303,6 +1297,19 @@ func _show_feedback(msg: String) -> void:
 	_hud_toast_tween.tween_property(_hud_toast_label, "modulate:a", 0.0, 1.0).set_delay(0.6)
 
 
+func _set_aim_prompt(txt: String, col: Color) -> void:
+	if not is_instance_valid(_hud_prompt_label):
+		return
+	if _last_prompt_text != txt:
+		_last_prompt_text = txt
+		_hud_prompt_label.text = txt
+	if _last_prompt_col != col:
+		_last_prompt_col = col
+		_hud_prompt_label.add_theme_color_override("font_color", col)
+	if not _hud_prompt_label.visible:
+		_hud_prompt_label.visible = true
+
+
 func _update_aim_prompt() -> void:
 	if not is_instance_valid(_hud_prompt_label):
 		return
@@ -1311,12 +1318,9 @@ func _update_aim_prompt() -> void:
 	if is_building:
 		var m = BUILDABLE_MACHINES[selected_machine_index]
 		if is_placement_valid:
-			_hud_prompt_label.text = "[LMB / C] Place %s | [R / Wheel] Rotate | [RMB / ESC] Cancel" % m.name
-			_hud_prompt_label.add_theme_color_override("font_color", Color(0.3, 1.0, 0.5, 0.95))
+			_set_aim_prompt("[LMB / C] Place %s | [R / Wheel] Rotate | [RMB / ESC] Cancel" % m.name, Color(0.3, 1.0, 0.5, 0.95))
 		else:
-			_hud_prompt_label.text = "⚠️ Cannot place here (Aim at flat floor) | [RMB / ESC] Cancel"
-			_hud_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.35, 0.3, 0.95))
-		_hud_prompt_label.visible = true
+			_set_aim_prompt("⚠️ Cannot place here (Aim at flat floor) | [RMB / ESC] Cancel", Color(1.0, 0.35, 0.3, 0.95))
 		return
 
 	# If currently holding N to end day early, keep that prompt visible
@@ -1328,38 +1332,30 @@ func _update_aim_prompt() -> void:
 		var item_name: String = equipped_trash_data.get("id", "Trash").capitalize()
 		var item_wt: float = equipped_trash_data.get("weight", 1.0)
 		if throw_cooldown_timer > 0.0:
-			_hud_prompt_label.text = "Cooldown... | [G] Holster"
-			_hud_prompt_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7, 0.8))
+			_set_aim_prompt("Cooldown... | [G] Holster", Color(0.7, 0.7, 0.7, 0.8))
 		else:
-			_hud_prompt_label.text = "[R-Click] Haul %s (%.1fkg) | [G] Holster" % [item_name, item_wt]
-			_hud_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35, 1.0))
-		_hud_prompt_label.visible = true
+			_set_aim_prompt("[R-Click] Haul %s (%.1fkg) | [G] Holster" % [item_name, item_wt], Color(1.0, 0.45, 0.35, 1.0))
 		return
 
 	# Show throw cooldown if still cooling down
 	if throw_cooldown_timer > 0.0 and _pickup_hold_timer <= 0.0:
-		_hud_prompt_label.text = "Cooldown..."
-		_hud_prompt_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7, 0.8))
-		_hud_prompt_label.visible = true
+		_set_aim_prompt("Cooldown...", Color(0.7, 0.7, 0.7, 0.8))
 		return
 
 	# Standard collection / pickup prompts
-	_hud_prompt_label.add_theme_color_override("font_color", Color(0.35, 1.0, 0.55, 0.95))
 	if pickup_ray and pickup_ray.is_colliding():
 		var target = pickup_ray.get_collider()
 		if is_trash_object(target):
 			var item_name: String = target.item_id.capitalize() if "item_id" in target else "Trash"
-			var item_val: float = target.collection_value if "collection_value" in target else 1.0
 			var item_wt: float = _get_object_weight(target)
-			_hud_prompt_label.text = "[Hold L-Click] Bag %s (+%.1f SC | %.1fkg)" % [item_name, item_val, item_wt]
-			_hud_prompt_label.visible = true
+			_set_aim_prompt("[Hold L-Click] Bag %s (%.1fkg)" % [item_name, item_wt], Color(0.35, 1.0, 0.55, 0.95))
 			return
 		elif target is RigidBody3D and not held_object:
-			_hud_prompt_label.text = "[L-Click] Pick Up"
-			_hud_prompt_label.visible = true
+			_set_aim_prompt("[L-Click] Pick Up", Color(0.35, 1.0, 0.55, 0.95))
 			return
 
-	_hud_prompt_label.visible = false
+	if _hud_prompt_label.visible:
+		_hud_prompt_label.visible = false
 
 
 # ===========================================================================
@@ -1491,7 +1487,9 @@ func _ensure_day_night_cycle() -> void:
 	if not existing:
 		var dnc = DayNightCycle.new()
 		dnc.name = "DayNightCycle"
-		get_tree().current_scene.add_child.call_deferred(dnc)
+		var host_scene: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+		if host_scene != null:
+			host_scene.add_child.call_deferred(dnc)
 
 
 # ===========================================================================
@@ -2185,18 +2183,26 @@ func _update_compass_hud() -> void:
 				best_dist = d
 				target_node = mob
 
-	_compass_label.visible = true
+	if not _compass_label.visible:
+		_compass_label.visible = true
 	# Dynamically clear EventHUDPanel when an event banner is visible
 	var ev_visible := is_instance_valid(game_hud) and is_instance_valid(game_hud.event_panel) and game_hud.event_panel.visible
 	var compass_top := 118
 	if ev_visible:
 		var panel_bottom := int(ceil(game_hud.event_panel.global_position.y + game_hud.event_panel.size.y))
 		compass_top = maxi(180, panel_bottom + 6) if panel_bottom > 120 else 192
-	_compass_label.offset_top = compass_top
-	_compass_label.offset_bottom = compass_top + 26
+	if _compass_label.offset_top != compass_top:
+		_compass_label.offset_top = compass_top
+		_compass_label.offset_bottom = compass_top + 26
 	if target_node == null:
-		_compass_label.text = "🧭 COMPASS: No active event mob"
-		_compass_label.add_theme_color_override("font_color", Color(0.65, 0.72, 0.78))
+		var idle_txt := "🧭 COMPASS: No active event mob"
+		var idle_col := Color(0.65, 0.72, 0.78)
+		if _last_compass_text != idle_txt:
+			_last_compass_text = idle_txt
+			_compass_label.text = idle_txt
+		if _last_compass_col != idle_col:
+			_last_compass_col = idle_col
+			_compass_label.add_theme_color_override("font_color", idle_col)
 		return
 
 	var to_target := target_node.global_position - global_position
@@ -2217,12 +2223,14 @@ func _update_compass_hud() -> void:
 	elif dot_r < -0.35:
 		arrow = "↖️ LEFT" if dot_f > 0.0 else "↙️ BACK-L"
 
-	if is_peak_target:
-		_compass_label.text = "⛰️ PEAK: %dm  [%s]" % [int(round(best_dist)), arrow]
-		_compass_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.32))
-	else:
-		_compass_label.text = "🧭 SCANNER: %dm  [%s]" % [int(round(best_dist)), arrow]
-		_compass_label.add_theme_color_override("font_color", Color(0.45, 0.95, 1.0))
+	var next_c_txt := ("⛰️ PEAK: %dm  [%s]" if is_peak_target else "🧭 SCANNER: %dm  [%s]") % [int(round(best_dist)), arrow]
+	var next_c_col := Color(1.0, 0.88, 0.32) if is_peak_target else Color(0.45, 0.95, 1.0)
+	if _last_compass_text != next_c_txt:
+		_last_compass_text = next_c_txt
+		_compass_label.text = next_c_txt
+	if _last_compass_col != next_c_col:
+		_last_compass_col = next_c_col
+		_compass_label.add_theme_color_override("font_color", next_c_col)
 
 
 func _update_compass_wallhack(delta: float) -> void:
@@ -2230,10 +2238,13 @@ func _update_compass_wallhack(delta: float) -> void:
 	if not compass_owned:
 		if _wallhack_pulse_active:
 			_clear_wallhack_overrides()
-		_set_critter_wallhack_overlays(false, 0.0)
+		if _wallhack_overlays_active:
+			_wallhack_overlays_active = false
+			_set_critter_wallhack_overlays(false, 0.0)
 		return
 
 	_wallhack_timer += delta
+	_wallhack_overlays_active = true
 	# Continuous breathing X-ray glow so critters are always visible through hills/trees/objects
 	var xray_alpha := 0.56 + 0.30 * (0.5 + 0.5 * sin(_wallhack_timer * 4.0))
 	_set_critter_wallhack_overlays(true, xray_alpha)
