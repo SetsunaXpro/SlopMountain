@@ -12,6 +12,7 @@ const SummitPeakScript = preload("res://summit_peak.gd")
 const PeacefulCritterScript = preload("res://peaceful_critter.gd")
 const EvilCritterScript = preload("res://evil_critter.gd")
 const EvernightBossScript = preload("res://evernight_boss.gd")
+const CritterSpriteHelper = preload("res://critter_sprite_helper.gd")
 
 signal event_started(event_data: Dictionary)
 signal event_progress_updated(current: float, target: float, status_text: String)
@@ -142,6 +143,20 @@ const EVENT_CATALOG: Dictionary = {
 func _ready() -> void:
 	add_to_group("event_system")
 	init_weekly_schedule()
+	call_deferred("_disable_terrain_debug_grids")
+
+
+func _disable_terrain_debug_grids() -> void:
+	var terrain := CritterSpriteHelper.find_terrain_node(self)
+	if terrain == null:
+		return
+	if terrain.get("show_grid") == true:
+		terrain.set("show_grid", false)
+	if terrain.get("show_region_grid") == true:
+		terrain.set("show_region_grid", false)
+	var mat = terrain.get("material")
+	if mat != null and mat.get("show_region_grid") == true:
+		mat.set("show_region_grid", false)
 
 
 ## Sets the active game mode (0 = Standard, 1 = Challenge) and regenerates schedule
@@ -264,15 +279,11 @@ func _spawn_expedition_landmark(world: Node) -> void:
 	else:
 		peak = SummitPeakScript.new()
 		peak.name = "SummitPeakLandmark"
-		var spawn_pos := Vector3(0.0, 0.0, -28.0)
-		if world is Node3D:
-			var space := (world as Node3D).get_world_3d().direct_space_state
-			if space:
-				var q := PhysicsRayQueryParameters3D.create(Vector3(spawn_pos.x, 250.0, spawn_pos.z), Vector3(spawn_pos.x, -100.0, spawn_pos.z))
-				q.collision_mask = 1
-				var hit := space.intersect_ray(q)
-				if not hit.is_empty():
-					spawn_pos.y = hit.position.y
+		var anchor := _get_spawn_anchor(world)
+		var spawn_pos := Vector3(anchor.x, anchor.y, anchor.z - 28.0)
+		var gy := CritterSpriteHelper.get_ground_height(world, spawn_pos.x, spawn_pos.z, anchor.y)
+		if not is_nan(gy):
+			spawn_pos.y = gy
 		peak.position = spawn_pos
 		world.add_child(peak)
 		active_spawned_nodes.append(peak)
@@ -298,31 +309,106 @@ var _make_peace_tamed_count: int = 0
 var _open_season_defeated_count: int = 0
 
 
+func _get_spawn_anchor(world: Node) -> Vector3:
+	# In multiplayer, anchor to the host player (peer 1) so all peers spawn identically;
+	# in singleplayer, anchor to the local player so critters spawn around them.
+	if NetworkManager.is_multiplayer_active():
+		for p in get_tree().get_nodes_in_group("players"):
+			if p is Node3D and is_instance_valid(p) and p.get_multiplayer_authority() == 1:
+				return (p as Node3D).global_position
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if is_instance_valid(player):
+		return player.global_position
+	var seller := get_tree().get_first_node_in_group("garbage_seller") as Node3D
+	if is_instance_valid(seller):
+		return seller.global_position
+	if world is Node3D:
+		var game_node := world.get_node_or_null("game") as Node3D
+		if is_instance_valid(game_node):
+			return game_node.global_position
+	return Vector3(385.0, 44.0, 435.0)
+
+
+func _get_water_level(world: Node) -> float:
+	if is_instance_valid(world):
+		var water := world.get_node_or_null("Waterbody")
+		if is_instance_valid(water):
+			var base_y = water.get("_water_base_y")
+			if base_y != null and typeof(base_y) == TYPE_FLOAT and base_y != 0.0:
+				return base_y
+			if water is VisualInstance3D:
+				var vi := water as VisualInstance3D
+				var aabb := vi.get_aabb()
+				var top_y := -INF
+				for xi in [aabb.position.x, aabb.end.x]:
+					for yi in [aabb.position.y, aabb.end.y]:
+						for zi in [aabb.position.z, aabb.end.z]:
+							top_y = maxf(top_y, (vi.global_transform * Vector3(xi, yi, zi)).y)
+				if top_y > -INF:
+					return top_y
+	return -INF
+
+
 func _get_hidden_forest_spawn(world: Node, min_dist: float, max_dist: float, seed_offset: int) -> Vector3:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("event_%s_%d" % [active_event_id, seed_offset])
-	var angle := rng.randf_range(0.0, TAU)
-	var dist := rng.randf_range(min_dist, max_dist)
-	var x := cos(angle) * dist
-	var z := sin(angle) * dist
-	var y := 0.5
-	if world is Node3D:
-		var space := (world as Node3D).get_world_3d().direct_space_state
-		if space:
-			var q := PhysicsRayQueryParameters3D.create(Vector3(x, 80.0, z), Vector3(x, -50.0, z))
-			q.collision_mask = 1
-			var hit := space.intersect_ray(q)
-			if not hit.is_empty():
-				y = hit.position.y + 0.5
-	return Vector3(x, y, z)
+	var anchor := _get_spawn_anchor(world)
+	var water_y := _get_water_level(world)
+	var seller := get_tree().get_first_node_in_group("garbage_seller") as Node3D
+	var house := world.get_node_or_null("Node3D") as Node3D if is_instance_valid(world) else null
+
+	var fallback_pos := Vector3.ZERO
+	var has_fallback := false
+
+	for attempt in range(24):
+		var angle := rng.randf_range(0.0, TAU)
+		var dist := rng.randf_range(min_dist, max_dist)
+		var x := anchor.x + cos(angle) * dist
+		var z := anchor.z + sin(angle) * dist
+
+		var ground_y := CritterSpriteHelper.get_ground_height(world, x, z)
+		if is_nan(ground_y):
+			continue
+
+		var cand := Vector3(x, ground_y + 0.35, z)
+		if not has_fallback:
+			fallback_pos = cand
+			has_fallback = true
+
+		# Avoid spawning underwater or on near-vertical cliffs
+		if water_y > -INF and ground_y <= water_y + 1.5:
+			continue
+		var normal := CritterSpriteHelper.get_terrain_normal(world, cand)
+		if normal.y < 0.60:
+			continue
+		# Avoid spawning inside the outpost cabin or seller stall
+		if is_instance_valid(seller) and Vector2(x - seller.global_position.x, z - seller.global_position.z).length() < 11.0:
+			continue
+		if is_instance_valid(house) and Vector2(x - house.global_position.x, z - house.global_position.z).length() < 11.0:
+			continue
+
+		return cand
+
+	if has_fallback:
+		return fallback_pos
+	return anchor + Vector3(16.0, 1.0, 16.0)
 
 
 func _spawn_footstep_trail(world: Node, target_pos: Vector3, trail_color: Color) -> void:
-	var start_pos := target_pos.normalized() * 10.0
+	var anchor := _get_spawn_anchor(world)
+	var dir := target_pos - anchor
+	dir.y = 0.0
+	if dir.length_squared() < 0.01:
+		dir = Vector3.FORWARD
+	else:
+		dir = dir.normalized()
+
+	var start_pos := anchor + dir * 6.0
 	start_pos.y = target_pos.y
-	var total_dist := start_pos.distance_to(target_pos)
+	var total_dist := Vector2(target_pos.x - start_pos.x, target_pos.z - start_pos.z).length()
+	if total_dist < 4.0:
+		return
 	var steps := maxi(4, int(total_dist / 4.5))
-	var dir := (target_pos - start_pos).normalized()
 
 	for s in range(steps):
 		var t := float(s) / float(steps)
@@ -331,14 +417,11 @@ func _spawn_footstep_trail(world: Node, target_pos: Vector3, trail_color: Color)
 		var perp := Vector3(-dir.z, 0.0, dir.x) * (0.35 * side)
 		p += perp
 
-		if world is Node3D:
-			var space := (world as Node3D).get_world_3d().direct_space_state
-			if space:
-				var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 60.0, p.z), Vector3(p.x, -40.0, p.z))
-				q.collision_mask = 1
-				var hit := space.intersect_ray(q)
-				if not hit.is_empty():
-					p.y = hit.position.y + 0.04
+		var ground_y := CritterSpriteHelper.get_ground_height(world, p.x, p.z)
+		if not is_nan(ground_y):
+			p.y = ground_y + 0.04
+		else:
+			p.y = target_pos.y + 0.04
 
 		var step_mesh := MeshInstance3D.new()
 		var box := BoxMesh.new()
@@ -362,7 +445,7 @@ func _spawn_peaceful_critter(world: Node) -> void:
 	for i in range(needed):
 		var critter = PeacefulCritterScript.new()
 		critter.name = "PeacefulCritterMob_%d" % i
-		var spawn_pos := _get_hidden_forest_spawn(world, 38.0, 58.0, i + 10)
+		var spawn_pos := _get_hidden_forest_spawn(world, 22.0, 42.0, i + 10)
 		world.add_child(critter)
 		critter.global_position = spawn_pos
 		active_spawned_nodes.append(critter)
@@ -388,7 +471,7 @@ func _spawn_evil_critter(world: Node) -> void:
 	for i in range(needed):
 		var critter = EvilCritterScript.new()
 		critter.name = "EvilCritterMob_%d" % i
-		var spawn_pos := _get_hidden_forest_spawn(world, 38.0, 58.0, i + 30)
+		var spawn_pos := _get_hidden_forest_spawn(world, 22.0, 42.0, i + 30)
 		world.add_child(critter)
 		critter.global_position = spawn_pos
 		active_spawned_nodes.append(critter)
@@ -430,7 +513,7 @@ func _on_seller_garbage_sold(_items: int, total_sc: float) -> void:
 func _spawn_evernight_boss(world: Node) -> void:
 	var boss = EvernightBossScript.new()
 	boss.name = "EvernightBossTitan"
-	var spawn_pos := _get_hidden_forest_spawn(world, 46.0, 66.0, 99)
+	var spawn_pos := _get_hidden_forest_spawn(world, 32.0, 50.0, 99)
 	world.add_child(boss)
 	boss.global_position = spawn_pos
 	active_spawned_nodes.append(boss)

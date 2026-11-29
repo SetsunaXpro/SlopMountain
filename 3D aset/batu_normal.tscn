@@ -12,7 +12,7 @@ shading_mode = 0
 
 [sub_resource type="ArrayMesh" id="ArrayMesh_tsv6f"]
 _surfaces = [{
-"aabb": AABB(0.5790884, -0.90313566, 0.46118248, 1.8792274, 2, 2.2965703),
+"aabb": AABB(-0.9396137, -0.6, -1.148285, 1.879227, 2, 2.29657),
 "format": 34896613377,
 "index_count": 126,
 "index_data": PackedByteArray("AAABAAIAAAADAAEAAQAEAAIAAQAFAAQABAAFAAYAAgAEAAYAAQAHAAUAAwAHAAEABwAGAAUAAgAGAAgAAwAJAAcAAAAKAAMACgAJAAMAAAALAAoAAgALAAAACgAMAAkAAgAIAA0AAgANAAsACAAOAA0ABgAOAAgADQAPAAsADwANAA4ACwAQAAoACwAPABAAEAAMAAoADwAOABEAEQAQAA8ABgASAA4ABwASAAYADgATABEAEAARABMADgASABMAEAATABQADAAQABQAEgAUABMADAAUABUAFQAJAAwAFAASABYAFAAWABUACQAVABYAFgASAAcACQAWAAcA"),
@@ -27,7 +27,7 @@ blend_shape_mode = 0
 [sub_resource type="ArrayMesh" id="ArrayMesh_uish6"]
 resource_name = "asset rill_Icosphere_002"
 _surfaces = [{
-"aabb": AABB(0.5790884, -0.90313566, 0.46118248, 1.8792274, 2, 2.2965703),
+"aabb": AABB(-0.9396137, -0.6, -1.148285, 1.879227, 2, 2.29657),
 "attribute_data": PackedByteArray("RZf//6KL1+vootfr6KLX6y261+uKrv//XPT//7no1+v//9frFt3//3PR1+u56Nfr0MX//y261+tz0dfruejX6+7mr9f//9frItns18jgFd7V2yDdyt7v0e7mr9dz0dfryOAV3rno1+vV2yDduejX68jgFd7u5q/Xyt7v0bnoiMPu5q/Xf6fi46O1uNcjsfLh6KLX6yOx8uEtutfrf6fi46mQIeMUjiDavZdL06KL1+sUjiDaqZAh4x13uc8dd7nPvZdL0xSOINqii4jDvZdL06O1uNd/p+Lj6KKIw6KL1+upkCHj6KLX6+ii1+u9l0vTf6fi46mQIeP5v/7Yvsl+3vbBXN7FxXDU3crL2COx8uH2wVzeLbrX66O1uNf5v/7YLbrX677Jft5z0dfr9sFc3r7Jft7V2yDdc9HX693Ky9gi2ezXo7W418XFcNT5v/7YLbqIw3PRiMPdysvYxcVw1Mre79Ei2ezX"),
 "format": 34896613399,
 "index_count": 126,
@@ -43,6 +43,5 @@ blend_shape_mode = 0
 shadow_mesh = SubResource("ArrayMesh_tsv6f")
 
 [node name="batu normal" type="MeshInstance3D" unique_id=1092661731]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -13.846603)
 material_override = SubResource("StandardMaterial3D_2fhwj")
 mesh = SubResource("ArrayMesh_uish6")

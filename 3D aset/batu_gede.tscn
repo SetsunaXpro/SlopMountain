@@ -12,7 +12,7 @@ shading_mode = 0
 
 [sub_resource type="ArrayMesh" id="ArrayMesh_24lvc"]
 _surfaces = [{
-"aabb": AABB(-4.00164, -1.1776644, -4.343871, 4.319642, 3.4619393, 4.5129642),
+"aabb": AABB(-2.159821, -1.038582, -2.256482, 4.319642, 3.461939, 4.512964),
 "format": 34896613377,
 "index_count": 90,
 "index_data": PackedByteArray("AAABAAIAAAADAAEAAAAEAAMAAQADAAUAAwAGAAUABAAGAAMAAQAFAAcAAgABAAcABQAGAAgABAAIAAYABwAFAAkABQAIAAkABAAKAAgACQAIAAoABwAJAAsACwAJAAoAAgAHAAsADAAKAAQACwAKAAwADAAEAA0ADQAEAAAACwAMAA4AAgALAA4ADwAMAA0ADQAAAA8ADwAOAAwAAgAPAAAADgAPABAAAgAQAA8AAgAOABAA"),
@@ -27,7 +27,7 @@ blend_shape_mode = 0
 [sub_resource type="ArrayMesh" id="ArrayMesh_oi83f"]
 resource_name = "asset rill_Icosphere"
 _surfaces = [{
-"aabb": AABB(-4.00164, -1.1776644, -4.343871, 4.319642, 3.4619393, 4.5129642),
+"aabb": AABB(-2.159821, -1.038582, -2.256482, 4.319642, 3.461939, 4.512964),
 "attribute_data": PackedByteArray("0UWv11x0r9cWXf//iy7//ycor9egHyfmLbr//+iir9dz0a/Xoov//1x0r9e56P//PPKv16T3J+bRRa/XFl1gr1x0r9fooq/XLbpgr3PRr9dcdK/Xootgr+iir9fRRa/Xiy5grxZdYK9z0a/XLbpgr7noYK+W9uXPPPKv1+iir9eii2CvLbpgr1x0r9cWXWCvootgrzzyr9fv+7fepPcn5pb25c///6/XRw4byIsuYK8gIZ7GAABgryAhnsbRRa/XJyiv14suYK/K42KWecXPm9TR9Y+56GCvLbpgr3nFz5u56GCvootgr+Guz5stumCvPI4SjYsuYK9NU22eFl1grxZdYK/gZm2eootgrw=="),
 "format": 34896613399,
 "index_count": 90,

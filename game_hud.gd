@@ -171,8 +171,17 @@ func _build_hud_layout() -> void:
 	root.add_child(_create_time_banner())
 	end_day_btn = _create_end_day_button()
 	root.add_child(end_day_btn)
+	var event_row := VBoxContainer.new()
+	event_row.name = "EventHUDCenter"
+	event_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	event_row.offset_left = 0
+	event_row.offset_right = 0
+	event_row.offset_top = 120
+	event_row.offset_bottom = 120
+	event_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	event_panel = _create_event_panel()
-	root.add_child(event_panel)
+	event_row.add_child(event_panel)
+	root.add_child(event_row)
 
 	# 3. Top-Right: Mechanical Streak Counter (167 x 171)
 	root.add_child(_create_streak_panel())
@@ -472,10 +481,8 @@ func _create_keybind_hint_bar() -> Control:
 func _create_event_panel() -> PanelContainer:
 	event_panel = PanelContainer.new()
 	event_panel.name = "EventHUDPanel"
-	event_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	event_panel.offset_left = -204
-	event_panel.offset_right = 204
-	event_panel.offset_top = 120
+	event_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	event_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	event_panel.custom_minimum_size = Vector2(408, 54)
 	event_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	event_panel.visible = false

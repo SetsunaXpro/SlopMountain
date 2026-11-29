@@ -518,7 +518,7 @@ func _process(delta: float) -> void:
 		_update_build_preview(delta)
 	if not menu_open:
 		_update_compass_hud()
-		_update_compass_wallhack(delta)
+	_update_compass_wallhack(delta)
 
 
 func _physics_process(delta: float) -> void:
@@ -2176,17 +2176,24 @@ func _update_compass_hud() -> void:
 		best_dist = global_position.distance_to(target_node.global_position)
 	else:
 		for mob in get_tree().get_nodes_in_group("event_mobs"):
-			if mob is Node3D and is_instance_valid(mob):
-				var d := global_position.distance_to(mob.global_position)
-				if d < best_dist:
-					best_dist = d
-					target_node = mob
+			if not (mob is Node3D) or not is_instance_valid(mob) or mob.is_queued_for_deletion():
+				continue
+			if mob.get("is_dead") == true or mob.get("is_defeated") == true or mob.get("is_tamed") == true:
+				continue
+			var d := global_position.distance_to(mob.global_position)
+			if d < best_dist:
+				best_dist = d
+				target_node = mob
 
 	_compass_label.visible = true
-	# Dynamically clear EventHUDPanel (y=120..186) when an event banner is visible
+	# Dynamically clear EventHUDPanel when an event banner is visible
 	var ev_visible := is_instance_valid(game_hud) and is_instance_valid(game_hud.event_panel) and game_hud.event_panel.visible
-	_compass_label.offset_top = 192 if ev_visible else 118
-	_compass_label.offset_bottom = 218 if ev_visible else 144
+	var compass_top := 118
+	if ev_visible:
+		var panel_bottom := int(ceil(game_hud.event_panel.global_position.y + game_hud.event_panel.size.y))
+		compass_top = maxi(180, panel_bottom + 6) if panel_bottom > 120 else 192
+	_compass_label.offset_top = compass_top
+	_compass_label.offset_bottom = compass_top + 26
 	if target_node == null:
 		_compass_label.text = "🧭 COMPASS: No active event mob"
 		_compass_label.add_theme_color_override("font_color", Color(0.65, 0.72, 0.78))
@@ -2194,12 +2201,12 @@ func _update_compass_hud() -> void:
 
 	var to_target := target_node.global_position - global_position
 	to_target.y = 0.0
-	var fwd := -head.global_basis.z
+	var fwd := -global_basis.z
 	fwd.y = 0.0
-	var right := head.global_basis.x
+	var right := global_basis.x
 	right.y = 0.0
-	var dot_f := fwd.normalized().dot(to_target.normalized()) if to_target.length_squared() > 0.001 else 1.0
-	var dot_r := right.normalized().dot(to_target.normalized()) if to_target.length_squared() > 0.001 else 0.0
+	var dot_f := fwd.normalized().dot(to_target.normalized()) if to_target.length_squared() > 0.001 and fwd.length_squared() > 0.001 else 1.0
+	var dot_r := right.normalized().dot(to_target.normalized()) if to_target.length_squared() > 0.001 and right.length_squared() > 0.001 else 0.0
 	var arrow := "⬆️"
 	if dot_f > 0.65:
 		arrow = "⬆️ AHEAD"
@@ -2223,21 +2230,48 @@ func _update_compass_wallhack(delta: float) -> void:
 	if not compass_owned:
 		if _wallhack_pulse_active:
 			_clear_wallhack_overrides()
+		_set_critter_wallhack_overlays(false, 0.0)
 		return
 
-	const CYCLE_SEC := 3.0
-	const PULSE_SEC := 1.15
 	_wallhack_timer += delta
-	if _wallhack_timer >= CYCLE_SEC:
-		_wallhack_timer = fmod(_wallhack_timer, CYCLE_SEC)
+	# Continuous breathing X-ray glow so critters are always visible through hills/trees/objects
+	var xray_alpha := 0.56 + 0.30 * (0.5 + 0.5 * sin(_wallhack_timer * 4.0))
+	_set_critter_wallhack_overlays(true, xray_alpha)
 
-	if _wallhack_timer <= PULSE_SEC:
+	# Periodic sonar highlight pulse for 3D-mesh bosses (e.g., Evernight Colossus)
+	const CYCLE_SEC := 2.6
+	const PULSE_SEC := 1.25
+	var cycle_t := fmod(_wallhack_timer, CYCLE_SEC)
+	if cycle_t <= PULSE_SEC:
 		_wallhack_pulse_active = true
-		var phase := clampf(_wallhack_timer / PULSE_SEC, 0.0, 1.0)
+		var phase := clampf(cycle_t / PULSE_SEC, 0.0, 1.0)
 		var alpha := sin(phase * PI) * 0.82
 		_apply_wallhack_overrides(alpha)
 	elif _wallhack_pulse_active:
 		_clear_wallhack_overrides()
+
+
+func _set_critter_wallhack_overlays(active: bool, alpha: float) -> void:
+	var seen := {}
+	for grp in ["critters", "event_mobs"]:
+		for mob in get_tree().get_nodes_in_group(grp):
+			if not is_instance_valid(mob) or seen.has(mob):
+				continue
+			seen[mob] = true
+			if not mob.has_method("set_wallhack_active"):
+				continue
+			if not active or mob.get("is_dead") == true or mob.get("is_defeated") == true:
+				mob.set_wallhack_active(false, Color.WHITE)
+				continue
+			var is_hostile := mob.is_in_group("evil_critters") or mob.is_in_group("bosses")
+			var tint: Color
+			if is_hostile:
+				tint = Color(1.0, 0.25, 0.15, alpha)
+			elif mob.get("is_tamed") == true:
+				tint = Color(0.35, 1.0, 0.50, alpha * 0.65)
+			else:
+				tint = Color(0.20, 1.0, 0.85, alpha)
+			mob.set_wallhack_active(true, tint)
 
 
 func _apply_wallhack_overrides(alpha: float) -> void:
@@ -2261,7 +2295,9 @@ func _apply_wallhack_overrides(alpha: float) -> void:
 			if not is_instance_valid(mob) or seen.has(mob):
 				continue
 			seen[mob] = true
-			if mob.get("is_dead") == true:
+			if mob.get("is_dead") == true or mob.get("is_defeated") == true:
+				continue
+			if mob.has_method("set_wallhack_active"):
 				continue
 			var is_hostile := mob.is_in_group("bosses") or mob.is_in_group("evil_critters")
 			var mat := hostile_mat if is_hostile else peaceful_mat

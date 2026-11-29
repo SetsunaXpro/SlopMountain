@@ -8,15 +8,27 @@ extends CharacterBody3D
 signal critter_defeated
 signal critter_health_changed(current: float, max_v: float)
 
+const CritterSpriteHelper = preload("res://critter_sprite_helper.gd")
+const HOSTILE_SPRITE_FRAMES: PackedStringArray = [
+	"res://sprites/critters/hostile_1.png",
+	"res://sprites/critters/hostile_2.png",
+]
+const SPRITE_BASE_Y: float = 0.76
+const SPRITE_PIXEL_SIZE: float = 0.0044
+
 var max_hp: float = 100.0
 var current_hp: float = 100.0
 var is_defeated: bool = false
 
 var _hp_label: Label3D = null
-var _body_mesh: CSGBox3D = null
+var _sprite: AnimatedSprite3D = null
+var _wallhack_sprite: AnimatedSprite3D = null
 var _wander_timer: float = 0.0
 var _wander_target: Vector3 = Vector3.ZERO
 var _player_ref: Node = null
+var _last_anim_pos: Vector3 = Vector3.ZERO
+var _has_anim_pos: bool = false
+var _hit_tween: Tween = null
 
 func _ready() -> void:
 	add_to_group("critters")
@@ -27,57 +39,36 @@ func _ready() -> void:
 	_pick_new_target()
 
 
+func _process(delta: float) -> void:
+	if is_defeated:
+		return
+	if not _has_anim_pos:
+		_last_anim_pos = global_position
+		_has_anim_pos = true
+		return
+	_last_anim_pos = CritterSpriteHelper.update_walk_anim_speed(
+		_sprite, _wallhack_sprite, _last_anim_pos, global_position, delta, stun_timer > 0.0
+	)
+
+
+func set_wallhack_active(active: bool, tint: Color) -> void:
+	if is_instance_valid(_wallhack_sprite):
+		_wallhack_sprite.visible = active and not is_defeated
+		if _wallhack_sprite.visible:
+			_wallhack_sprite.modulate = tint
+
+
 func _build_evil_mesh() -> void:
-	var dark_mat := StandardMaterial3D.new()
-	dark_mat.albedo_color = Color(0.18, 0.12, 0.22) # Feral dark scrap purple
-	dark_mat.roughness = 0.6
-	dark_mat.metallic = 0.4
+	_sprite = CritterSpriteHelper.create_billboard_sprite(
+		HOSTILE_SPRITE_FRAMES, 4.0, SPRITE_PIXEL_SIZE, SPRITE_BASE_Y
+	)
+	add_child(_sprite)
+	_sprite.play(&"default")
 
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.albedo_color = Color(1.0, 0.15, 0.15)
-	eye_mat.emission_enabled = true
-	eye_mat.emission = Color(1.0, 0.1, 0.1)
-	eye_mat.emission_energy_multiplier = 3.0
-
-	var spine_mat := StandardMaterial3D.new()
-	spine_mat.albedo_color = Color(0.85, 0.25, 0.25)
-	spine_mat.roughness = 0.5
-
-	# Main Body
-	_body_mesh = CSGBox3D.new()
-	_body_mesh.size = Vector3(0.9, 0.6, 1.1)
-	_body_mesh.position = Vector3(0, 0.4, 0)
-	_body_mesh.material = dark_mat
-	add_child(_body_mesh)
-
-	# Spines on back
-	for z_off in [-0.2, 0.1, 0.4]:
-		var spine := CSGBox3D.new()
-		spine.size = Vector3(0.15, 0.35, 0.15)
-		spine.position = Vector3(0, 0.4, z_off)
-		spine.rotation_degrees = Vector3(-25, 0, 0)
-		spine.material = spine_mat
-		_body_mesh.add_child(spine)
-
-	# Feral Head
-	var head := CSGBox3D.new()
-	head.size = Vector3(0.65, 0.5, 0.6)
-	head.position = Vector3(0, 0.15, -0.6)
-	head.material = dark_mat
-	_body_mesh.add_child(head)
-
-	# Glowing Red Eyes
-	var eye_l := CSGSphere3D.new()
-	eye_l.radius = 0.09
-	eye_l.position = Vector3(-0.2, 0.1, -0.28)
-	eye_l.material = eye_mat
-	head.add_child(eye_l)
-
-	var eye_r := CSGSphere3D.new()
-	eye_r.radius = 0.09
-	eye_r.position = Vector3(0.2, 0.1, -0.28)
-	eye_r.material = eye_mat
-	head.add_child(eye_r)
+	_wallhack_sprite = CritterSpriteHelper.create_wallhack_sprite(
+		HOSTILE_SPRITE_FRAMES, 4.0, SPRITE_PIXEL_SIZE, SPRITE_BASE_Y
+	)
+	add_child(_wallhack_sprite)
 
 	# Collision
 	var col := CollisionShape3D.new()
@@ -100,7 +91,7 @@ func _build_evil_mesh() -> void:
 
 	# 3D HP Floating Label
 	_hp_label = Label3D.new()
-	_hp_label.position = Vector3(0, 1.4, 0)
+	_hp_label.position = Vector3(0, 1.85, 0)
 	_hp_label.font_size = 32
 	_hp_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_hp_label.no_depth_test = true
@@ -155,6 +146,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		move_and_slide()
+		CritterSpriteHelper.clamp_character_to_terrain(self)
 		if NetworkManager.is_multiplayer_active():
 			_net_sync_accum += delta
 			if _net_sync_accum >= 0.05:
@@ -193,6 +185,7 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 
 	move_and_slide()
+	CritterSpriteHelper.clamp_character_to_terrain(self)
 
 	if NetworkManager.is_multiplayer_active():
 		_net_sync_accum += delta
@@ -233,12 +226,12 @@ func take_damage(amount: float, was_critical: bool = false) -> void:
 	current_hp = maxf(0.0, current_hp - amount)
 
 	# Hit flash
-	var orig_color = Color(0.18, 0.12, 0.22)
-	if _body_mesh and _body_mesh.material:
-		var mat := _body_mesh.material as StandardMaterial3D
-		mat.albedo_color = Color(1.0, 0.3, 0.3)
-		var tw := create_tween()
-		tw.tween_property(mat, "albedo_color", orig_color, 0.2)
+	if is_instance_valid(_sprite):
+		if _hit_tween != null and _hit_tween.is_valid():
+			_hit_tween.kill()
+		_sprite.modulate = Color(1.0, 0.25, 0.25, _sprite.modulate.a)
+		_hit_tween = create_tween()
+		_hit_tween.tween_property(_sprite, "modulate", Color(1.0, 1.0, 1.0, 1.0), 0.22)
 
 	# Shake / jump back
 	velocity = -transform.basis.z * 5.0 + Vector3.UP * 4.0
@@ -260,6 +253,10 @@ func take_damage(amount: float, was_critical: bool = false) -> void:
 
 func die() -> void:
 	is_defeated = true
+	if is_instance_valid(_wallhack_sprite):
+		_wallhack_sprite.visible = false
+	if _hit_tween != null and _hit_tween.is_valid():
+		_hit_tween.kill()
 	_hp_label.text = "☠️ DEFEATED!"
 	_hp_label.modulate = Color(0.4, 1.0, 0.4)
 
@@ -277,10 +274,14 @@ func die() -> void:
 		if NetworkManager != null:
 			NetworkManager.broadcast_team_sc(22.0)
 
-	# Shrink / explode animation
+	# Shrink / fade animation (tween pixel_size & alpha as well as scale for Y-billboard safety)
 	var tw := create_tween()
+	tw.set_parallel(true)
 	tw.tween_property(self, "scale", Vector3(0.01, 0.01, 0.01), 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func():
+	if is_instance_valid(_sprite):
+		tw.tween_property(_sprite, "pixel_size", 0.0001, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		tw.tween_property(_sprite, "modulate:a", 0.0, 0.48)
+	tw.chain().tween_callback(func():
 		critter_defeated.emit()
 		queue_free()
 	)

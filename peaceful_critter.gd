@@ -8,6 +8,14 @@ extends CharacterBody3D
 signal critter_tamed
 signal critter_fed(hearts_fed: int, max_hearts: int)
 
+const CritterSpriteHelper = preload("res://critter_sprite_helper.gd")
+const PEACEFUL_SPRITE_FRAMES: PackedStringArray = [
+	"res://sprites/critters/peaceful_1.png",
+	"res://sprites/critters/peaceful_2.png",
+]
+const SPRITE_BASE_Y: float = 0.62
+const SPRITE_PIXEL_SIZE: float = 0.0038
+
 var is_tamed: bool = false
 var hearts_fed: int = 0
 const HEARTS_NEEDED: int = 3
@@ -18,7 +26,10 @@ var _player_ref: Node = null
 
 var _wander_timer: float = 0.0
 var _wander_target: Vector3 = Vector3.ZERO
-var _body_mesh: CSGBox3D = null
+var _sprite: AnimatedSprite3D = null
+var _wallhack_sprite: AnimatedSprite3D = null
+var _last_anim_pos: Vector3 = Vector3.ZERO
+var _has_anim_pos: bool = false
 
 func _ready() -> void:
 	add_to_group("critters")
@@ -29,91 +40,41 @@ func _ready() -> void:
 	_pick_new_wander_target()
 
 
+func _process(delta: float) -> void:
+	if not _has_anim_pos:
+		_last_anim_pos = global_position
+		_has_anim_pos = true
+		return
+	_last_anim_pos = CritterSpriteHelper.update_walk_anim_speed(
+		_sprite, _wallhack_sprite, _last_anim_pos, global_position, delta, stun_timer > 0.0
+	)
+
+
+func set_wallhack_active(active: bool, tint: Color) -> void:
+	if is_instance_valid(_wallhack_sprite):
+		_wallhack_sprite.visible = active
+		if active:
+			_wallhack_sprite.modulate = tint
+
+
 func _build_critter_mesh() -> void:
-	var critter_mat := StandardMaterial3D.new()
-	critter_mat.albedo_color = Color(0.42, 0.68, 0.38) # Cute mossy green / meadow fur
-	critter_mat.roughness = 0.8
+	_sprite = CritterSpriteHelper.create_billboard_sprite(
+		PEACEFUL_SPRITE_FRAMES, 3.0, SPRITE_PIXEL_SIZE, SPRITE_BASE_Y
+	)
+	add_child(_sprite)
+	_sprite.play(&"default")
 
-	var belly_mat := StandardMaterial3D.new()
-	belly_mat.albedo_color = Color(0.92, 0.88, 0.78)
+	_wallhack_sprite = CritterSpriteHelper.create_wallhack_sprite(
+		PEACEFUL_SPRITE_FRAMES, 3.0, SPRITE_PIXEL_SIZE, SPRITE_BASE_Y
+	)
+	add_child(_wallhack_sprite)
 
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.albedo_color = Color(0.08, 0.08, 0.10)
-	eye_mat.metallic = 0.9
-	eye_mat.roughness = 0.1
-
-	var nose_mat := StandardMaterial3D.new()
-	nose_mat.albedo_color = Color(0.95, 0.45, 0.55)
-
-	# Main Body
-	_body_mesh = CSGBox3D.new()
-	_body_mesh.size = Vector3(0.65, 0.45, 0.85)
-	_body_mesh.position = Vector3(0, 0.35, 0)
-	_body_mesh.material = critter_mat
-	add_child(_body_mesh)
-
-	# Belly
-	var belly := CSGBox3D.new()
-	belly.size = Vector3(0.55, 0.25, 0.7)
-	belly.position = Vector3(0, -0.1, 0)
-	belly.material = belly_mat
-	_body_mesh.add_child(belly)
-
-	# Head
-	var head := CSGBox3D.new()
-	head.size = Vector3(0.45, 0.38, 0.45)
-	head.position = Vector3(0, 0.15, -0.45)
-	head.material = critter_mat
-	_body_mesh.add_child(head)
-
-	# Nose
-	var nose := CSGBox3D.new()
-	nose.size = Vector3(0.12, 0.1, 0.12)
-	nose.position = Vector3(0, -0.05, -0.25)
-	nose.material = nose_mat
-	head.add_child(nose)
-
-	# Eyes
-	var eye_l := CSGSphere3D.new()
-	eye_l.radius = 0.06
-	eye_l.position = Vector3(-0.16, 0.08, -0.2)
-	eye_l.material = eye_mat
-	head.add_child(eye_l)
-
-	var eye_r := CSGSphere3D.new()
-	eye_r.radius = 0.06
-	eye_r.position = Vector3(0.16, 0.08, -0.2)
-	eye_r.material = eye_mat
-	head.add_child(eye_r)
-
-	# Ears
-	var ear_l := CSGBox3D.new()
-	ear_l.size = Vector3(0.12, 0.18, 0.08)
-	ear_l.position = Vector3(-0.18, 0.25, 0.05)
-	ear_l.material = nose_mat
-	head.add_child(ear_l)
-
-	var ear_r := CSGBox3D.new()
-	ear_r.size = Vector3(0.12, 0.18, 0.08)
-	ear_r.position = Vector3(0.18, 0.25, 0.05)
-	ear_r.material = nose_mat
-	head.add_child(ear_r)
-
-	# Tail
-	var tail := CSGCylinder3D.new()
-	tail.radius = 0.08
-	tail.height = 0.35
-	tail.position = Vector3(0, 0.1, 0.45)
-	tail.rotation_degrees = Vector3(45, 0, 0)
-	tail.material = critter_mat
-	_body_mesh.add_child(tail)
-
-	# Collision
+	# Collision (bottom aligns cleanly at y = 0.0)
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(0.8, 0.6, 1.0)
 	col.shape = box
-	col.position = Vector3(0, 0.35, 0)
+	col.position = Vector3(0, 0.30, 0)
 	add_child(col)
 
 	# Interaction Area
@@ -129,11 +90,11 @@ func _build_critter_mesh() -> void:
 
 	# Prompt Label
 	_prompt_label = Label3D.new()
-	_prompt_label.position = Vector3(0, 1.2, 0)
+	_prompt_label.position = Vector3(0, 1.55, 0)
 	_prompt_label.font_size = 28
 	_prompt_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_prompt_label.no_depth_test = true
-	_prompt_label.text = "🌿 Mountain Possum\n[E] Feed Snack (0/3 ❤️)"
+	_prompt_label.text = "🌿 Slopling\n[E] Feed Compost (0/3 ❤️)"
 	_prompt_label.modulate = Color(0.95, 0.85, 0.35)
 	_prompt_label.visible = false
 	add_child(_prompt_label)
@@ -284,6 +245,7 @@ func _physics_process(delta: float) -> void:
 			velocity.z = 0.0
 
 	move_and_slide()
+	CritterSpriteHelper.clamp_character_to_terrain(self)
 
 	if NetworkManager.is_multiplayer_active():
 		_net_sync_accum += delta
@@ -321,7 +283,7 @@ func _update_prompt() -> void:
 		_prompt_label.text = "❤️ Tamed Companion!\n(Following you)"
 		_prompt_label.modulate = Color(0.3, 1.0, 0.5)
 	else:
-		_prompt_label.text = "🌿 Mountain Possum\n[E] Feed Compost (%d/%d ❤️)" % [hearts_fed, HEARTS_NEEDED]
+		_prompt_label.text = "🌿 Slopling\n[E] Feed Compost (%d/%d ❤️)" % [hearts_fed, HEARTS_NEEDED]
 		_prompt_label.modulate = Color(1.0, 0.85, 0.3)
 
 
@@ -376,6 +338,20 @@ func feed_critter() -> void:
 	_apply_compost_feed(_player_ref)
 
 
+var _hop_tween: Tween = null
+
+
+func _play_hop(height_offset: float, half_duration: float) -> void:
+	if not is_instance_valid(_sprite):
+		return
+	if _hop_tween != null and _hop_tween.is_valid():
+		_hop_tween.kill()
+	_sprite.position.y = SPRITE_BASE_Y
+	_hop_tween = create_tween()
+	_hop_tween.tween_property(_sprite, "position:y", SPRITE_BASE_Y + height_offset, half_duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_hop_tween.tween_property(_sprite, "position:y", SPRITE_BASE_Y, half_duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
 func _apply_compost_feed(feeder: Node) -> void:
 	if is_tamed:
 		return
@@ -384,9 +360,7 @@ func _apply_compost_feed(feeder: Node) -> void:
 	hearts_fed += 1
 
 	# Happy hop bounce animation
-	var tw := create_tween()
-	tw.tween_property(_body_mesh, "position:y", 0.75, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_body_mesh, "position:y", 0.35, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_play_hop(0.40, 0.15)
 
 	if is_instance_valid(_player_ref) and _player_ref.has_method("_show_feedback"):
 		_player_ref._show_feedback("🌱 The critter loved the Compost! (%d/%d)" % [hearts_fed, HEARTS_NEEDED])
@@ -419,9 +393,7 @@ func _find_nearest_hostile_target() -> Node3D:
 
 
 func _attack_enemy(enemy: Node3D) -> void:
-	var tw := create_tween()
-	tw.tween_property(_body_mesh, "position:y", 0.8, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_body_mesh, "position:y", 0.35, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_play_hop(0.45, 0.12)
 	if enemy.has_method("take_damage"):
 		if enemy.is_in_group("bosses"):
 			enemy.take_damage(15.0, false)
@@ -457,9 +429,7 @@ func _collect_trash_for_player(trash: RigidBody3D) -> void:
 		return
 	if _player_ref.has_method("_bag_trash_object"):
 		_player_ref._bag_trash_object(trash)
-		var tw := create_tween()
-		tw.tween_property(_body_mesh, "position:y", 0.65, 0.12)
-		tw.tween_property(_body_mesh, "position:y", 0.35, 0.12)
+		_play_hop(0.30, 0.12)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")

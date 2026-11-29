@@ -63,7 +63,7 @@ const MACHINE_CATALOG: Array[Dictionary] = [
 		"rarity": "COMMON",
 		"cost": 8,
 		"serial": "TRAP-ID // 05-PEAC",
-		"desc": "Memancing Mountain Possum dalam radius 24m & menenangkannya selama 6 detik agar mudah diberi makan.",
+		"desc": "Memancing Slopling dalam radius 24m & menenangkannya selama 6 detik agar mudah diberi makan.",
 		"icon": "trap_peaceful",
 		"scene_path": "res://trap_peaceful.tscn",
 		"spawn_offset": Vector3(-2.0, 0.0, 4.0)
@@ -74,7 +74,7 @@ const MACHINE_CATALOG: Array[Dictionary] = [
 		"rarity": "RARE",
 		"cost": 10,
 		"serial": "GEAR-ID // 06-COMP",
-		"desc": "Menampilkan arah & jarak menuju mob event yang bersembunyi di hutan secara real-time.",
+		"desc": "Menampilkan arah, jarak, & siluet X-Ray menembus objek untuk melihat critter event di hutan secara real-time.",
 		"icon": "compass",
 		"scene_path": "",
 		"spawn_offset": Vector3.ZERO

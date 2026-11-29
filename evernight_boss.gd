@@ -5,6 +5,8 @@
 class_name EvernightBoss
 extends Node3D
 
+const CritterSpriteHelper = preload("res://critter_sprite_helper.gd")
+
 signal boss_defeated
 signal boss_health_changed(current: float, max_val: float)
 
@@ -181,6 +183,9 @@ func _spawn_compacted_ammo_caches() -> void:
 	]
 	for offset in offsets:
 		var spawn_pos: Vector3 = global_position + offset
+		var gy := CritterSpriteHelper.get_ground_height(self, spawn_pos.x, spawn_pos.z)
+		if not is_nan(gy):
+			spawn_pos.y = gy + 0.5
 		_spawn_ammo_cube(spawn_pos, "compacted_metal" if randf() > 0.5 else "compacted_plastic")
 
 
