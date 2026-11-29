@@ -99,11 +99,14 @@ func _physics_process(delta: float) -> void:
 # Floatable RigidBody3D objects
 # ---------------------------------------------------------------------------
 func _process_floatables(delta: float) -> void:
+	var max_wave_y := _water_base_y + wave_amplitude + wave2_amplitude + 0.5
 	for node in get_tree().get_nodes_in_group("floatable"):
 		if not node is RigidBody3D:
 			continue
 		var body := node as RigidBody3D
 		if body.freeze:
+			continue
+		if body.global_position.y > max_wave_y and not _body_saved.has(body):
 			continue
 
 		var surface_y := get_surface_y(body.global_position)

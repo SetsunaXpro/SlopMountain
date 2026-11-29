@@ -30,6 +30,12 @@ var perks_panel: Control = null
 var _inventory_slots: Array = []
 var _perk_slot_widgets: Array = []
 var _last_owned_perks_sig: String = ""
+var _last_quota_bb: String = ""
+var _last_quota_pct: float = -1.0
+var _last_time_text: String = ""
+var _last_time_state: int = -1
+var _last_end_day_state: int = -1
+var _poll_accum: float = 0.0
 
 # Event HUD Panel (Fahri's EventSystem integration)
 var event_panel: PanelContainer = null
@@ -76,11 +82,26 @@ func _should_hide_hud(dnc: Node) -> bool:
 	return false
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var dnc := get_tree().get_first_node_in_group("day_night_cycle")
 	var should_show := not _should_hide_hud(dnc)
 	if visible != should_show:
 		visible = should_show
+
+	if not visible:
+		return
+
+	# Sync EventSystem visibility immediately so event panel stays instant
+	if dnc and "event_system" in dnc and dnc.event_system:
+		var es = dnc.event_system
+		if es.has_signal("event_started") and not es.event_started.is_connected(_on_event_started):
+			_connect_event_system(es)
+		_update_event_display(es)
+
+	_poll_accum += delta
+	if _poll_accum < 0.10:
+		return
+	_poll_accum = 0.0
 
 	var player := get_tree().get_first_node_in_group("player")
 	if player:
@@ -131,30 +152,29 @@ func _process(_delta: float) -> void:
 
 	if is_instance_valid(end_day_btn):
 		var is_waiting: bool = bool(dnc.get("is_waiting_for_day_start")) if "is_waiting_for_day_start" in dnc else false
-		end_day_btn.visible = (not dnc.is_night) and (not is_waiting)
-		end_day_btn.disabled = event_locked
-		if event_locked:
-			end_day_btn.text = "🔒 Finish Event First"
-			end_day_btn.add_theme_color_override("font_color", Color(0.95, 0.45, 0.35))
-			if _end_day_sb_normal:
-				_end_day_sb_normal.bg_color = Color(0.18, 0.09, 0.09, 0.88)
-		elif quota_passed:
-			end_day_btn.text = "✓  Hold [N] End Day"
-			end_day_btn.add_theme_color_override("font_color", COL_GREEN)
-			if _end_day_sb_normal:
-				_end_day_sb_normal.bg_color = Color(0.09, 0.17, 0.12, 0.90)
-		else:
-			end_day_btn.text = "Hold [N] End Day"
-			end_day_btn.add_theme_color_override("font_color", COL_AMBER)
-			if _end_day_sb_normal:
-				_end_day_sb_normal.bg_color = Color(0.09, 0.11, 0.14, 0.86)
-
-	# Sync EventSystem state if active
-	if dnc and "event_system" in dnc and dnc.event_system:
-		var es = dnc.event_system
-		if es.has_signal("event_started") and not es.event_started.is_connected(_on_event_started):
-			_connect_event_system(es)
-		_update_event_display(es)
+		var want_vis: bool = (not dnc.is_night) and (not is_waiting)
+		if end_day_btn.visible != want_vis:
+			end_day_btn.visible = want_vis
+		if end_day_btn.disabled != event_locked:
+			end_day_btn.disabled = event_locked
+		var state := 2 if event_locked else (1 if quota_passed else 0)
+		if state != _last_end_day_state:
+			_last_end_day_state = state
+			if event_locked:
+				end_day_btn.text = "🔒 Finish Event First"
+				end_day_btn.add_theme_color_override("font_color", Color(0.95, 0.45, 0.35))
+				if _end_day_sb_normal:
+					_end_day_sb_normal.bg_color = Color(0.18, 0.09, 0.09, 0.88)
+			elif quota_passed:
+				end_day_btn.text = "✓  Hold [N] End Day"
+				end_day_btn.add_theme_color_override("font_color", COL_GREEN)
+				if _end_day_sb_normal:
+					_end_day_sb_normal.bg_color = Color(0.09, 0.17, 0.12, 0.90)
+			else:
+				end_day_btn.text = "Hold [N] End Day"
+				end_day_btn.add_theme_color_override("font_color", COL_AMBER)
+				if _end_day_sb_normal:
+					_end_day_sb_normal.bg_color = Color(0.09, 0.11, 0.14, 0.86)
 
 
 func _build_hud_layout() -> void:
@@ -614,7 +634,9 @@ func _on_event_completed(_event_id: String) -> void:
 func _update_event_display(es: Node) -> void:
 	if not is_instance_valid(event_panel):
 		return
-	event_panel.visible = bool(es.is_event_active)
+	var want_vis := bool(es.is_event_active)
+	if event_panel.visible != want_vis:
+		event_panel.visible = want_vis
 
 
 # ===========================================================================
@@ -630,14 +652,19 @@ func update_quota(current: float, target: float, unit: String = "SC") -> void:
 		var cur_str := "%d" % int(roundf(current)) if is_equal_approx(current, roundf(current)) else "%.1f" % current
 		var max_int := int(roundf(target))
 		var cur_col := "#52E67A" if current >= target and target > 0.0 else "#F5AE24"
-		quota_val_label.text = "[right][color=%s][b]%s[/b][/color] [color=#7A8290]/[/color] [color=#F2F4F8][b]%d[/b][/color] [color=#F5AE24]%s[/color][/right]" % [
+		var next_bb := "[right][color=%s][b]%s[/b][/color] [color=#7A8290]/[/color] [color=#F2F4F8][b]%d[/b][/color] [color=#F5AE24]%s[/color][/right]" % [
 			cur_col, cur_str, max_int, unit
 		]
+		if next_bb != _last_quota_bb:
+			_last_quota_bb = next_bb
+			quota_val_label.text = next_bb
 
 	if is_instance_valid(quota_progress_bar):
 		var pct := clampf((current / max_quota_val) * 100.0, 0.0, 100.0)
-		quota_progress_bar.value = pct
-		quota_progress_bar.modulate = Color(0.55, 1.25, 0.68) if pct >= 100.0 else Color.WHITE
+		if absf(pct - _last_quota_pct) >= 0.05:
+			_last_quota_pct = pct
+			quota_progress_bar.value = pct
+			quota_progress_bar.modulate = Color(0.55, 1.25, 0.68) if pct >= 100.0 else Color.WHITE
 
 
 func sync_perks_from_player(player: Node) -> void:
@@ -697,13 +724,19 @@ func update_streak(count: int) -> void:
 func update_time_display(time_str: String, is_night: bool = false, is_quota_met: bool = false) -> void:
 	if is_instance_valid(time_label):
 		var prefix := "🌙 " if is_night else ("✓ " if is_quota_met else "☀ ")
-		time_label.text = prefix + time_str
-		if is_night:
-			time_label.add_theme_color_override("font_color", Color(0.55, 0.14, 0.12))
-		elif is_quota_met:
-			time_label.add_theme_color_override("font_color", Color(0.10, 0.42, 0.18))
-		else:
-			time_label.add_theme_color_override("font_color", Color(0.14, 0.11, 0.08))
+		var next_txt := prefix + time_str
+		if next_txt != _last_time_text:
+			_last_time_text = next_txt
+			time_label.text = next_txt
+		var t_state := 2 if is_night else (1 if is_quota_met else 0)
+		if t_state != _last_time_state:
+			_last_time_state = t_state
+			if is_night:
+				time_label.add_theme_color_override("font_color", Color(0.55, 0.14, 0.12))
+			elif is_quota_met:
+				time_label.add_theme_color_override("font_color", Color(0.10, 0.42, 0.18))
+			else:
+				time_label.add_theme_color_override("font_color", Color(0.14, 0.11, 0.08))
 
 
 # ===========================================================================

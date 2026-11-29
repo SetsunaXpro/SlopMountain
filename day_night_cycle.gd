@@ -104,6 +104,9 @@ var quota_menu: CanvasLayer = null
 var event_system: Node = null
 var game_mode: int = 0 # 0 = Standard, 1 = Challenge
 var _net_time_sync_accum: float = 0.0
+var _light_update_accum: float = 0.0
+var _night_lit_applied: bool = false
+var _waiting_lit_applied: bool = false
 
 
 func set_game_mode(mode: int) -> void:
@@ -195,6 +198,14 @@ func _setup_lighting_references() -> void:
 			_orig_sky_horizon = _procedural_sky.sky_horizon_color
 			_orig_ground_horizon = _procedural_sky.ground_horizon_color
 			_orig_sky_energy = _procedural_sky.sky_energy_multiplier
+
+	# Mount runtime performance + living nature enhancer once per world scene
+	if get_tree().get_first_node_in_group("world_enhancer") == null and get_tree().current_scene != null:
+		if ResourceLoader.exists("res://world_environment_enhancer.gd"):
+			var enh_script = load("res://world_environment_enhancer.gd")
+			if enh_script != null:
+				var enh = enh_script.new()
+				get_tree().current_scene.add_child(enh)
 
 	_apply_lighting(0.0)
 
@@ -313,10 +324,13 @@ func _process(delta: float) -> void:
 				break
 
 		if has_menu:
-			_apply_lighting(0.0)
+			if not _waiting_lit_applied:
+				_waiting_lit_applied = true
+				_apply_lighting(0.0)
 			return
 		else:
 			is_waiting_for_day_start = false
+			_waiting_lit_applied = false
 
 	var is_host := (NetworkManager == null) or NetworkManager.is_host()
 	var is_mp := (NetworkManager != null) and NetworkManager.is_multiplayer_active()
@@ -333,8 +347,12 @@ func _process(delta: float) -> void:
 			day_elapsed_seconds = minf(day_elapsed_seconds + delta * debug_time_scale, day_duration_seconds)
 
 		var progress: float = clampf(day_elapsed_seconds / day_duration_seconds, 0.0, 1.0)
-		_apply_lighting(progress)
-		_update_hud(progress)
+		_night_lit_applied = false
+		_light_update_accum += delta
+		if _light_update_accum >= 0.10 or progress <= 0.001 or progress >= 0.999:
+			_light_update_accum = 0.0
+			_apply_lighting(progress)
+			_update_hud(progress)
 
 		if quota_enabled and not _quota_toast_triggered:
 			if is_daily_quota_met():
@@ -349,8 +367,10 @@ func _process(delta: float) -> void:
 		if is_host and day_elapsed_seconds >= day_duration_seconds:
 			trigger_night()
 	else:
-		_update_night_lighting()
-		_update_hud(1.0)
+		if not _night_lit_applied:
+			_night_lit_applied = true
+			_update_night_lighting()
+			_update_hud(1.0)
 
 
 # ===========================================================================
@@ -394,8 +414,17 @@ func _apply_lighting(progress: float) -> void:
 		_sun.light_energy = sun_energy
 
 	if _world_env and _world_env.environment:
-		_world_env.environment.fog_enabled = false
-		_world_env.environment.ambient_light_color = Color(1.0, 1.0, 1.0)
+		var env := _world_env.environment
+		env.ambient_light_color = Color(1.0, 1.0, 1.0)
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_depth_begin = 140.0
+		env.fog_depth_end = 820.0
+		if progress > 0.72:
+			var ft := clampf((progress - 0.72) / 0.28, 0.0, 1.0)
+			env.fog_light_color = Color(0.70, 0.84, 0.95).lerp(Color(0.92, 0.56, 0.34), ft)
+		else:
+			env.fog_light_color = Color(0.70, 0.84, 0.95)
 	if _procedural_sky:
 		_procedural_sky.sky_top_color = _orig_sky_top
 		_procedural_sky.ground_horizon_color = _orig_ground_horizon
@@ -411,6 +440,10 @@ func _apply_lighting(progress: float) -> void:
 			_procedural_sky.sky_horizon_color = _orig_sky_horizon
 			_procedural_sky.sky_energy_multiplier = _orig_sky_energy
 
+	var enh := get_tree().get_first_node_in_group("world_enhancer")
+	if enh and enh.has_method("sync_atmosphere"):
+		enh.sync_atmosphere(progress, false, false)
+
 
 func _apply_evernight_lighting() -> void:
 	if _sun:
@@ -425,8 +458,13 @@ func _apply_evernight_lighting() -> void:
 	if _world_env and _world_env.environment:
 		_world_env.environment.ambient_light_color = Color(0.75, 0.12, 0.15)
 		_world_env.environment.fog_enabled = true
+		_world_env.environment.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 		_world_env.environment.fog_light_color = Color(0.48, 0.05, 0.08)
 		_world_env.environment.fog_density = 0.012
+
+	var enh := get_tree().get_first_node_in_group("world_enhancer")
+	if enh and enh.has_method("sync_atmosphere"):
+		enh.sync_atmosphere(1.0, false, true)
 
 
 func _update_night_lighting() -> void:
@@ -439,6 +477,17 @@ func _update_night_lighting() -> void:
 		_procedural_sky.sky_top_color = Color(0.04, 0.06, 0.12)
 		_procedural_sky.sky_horizon_color = Color(0.08, 0.12, 0.22)
 		_procedural_sky.sky_energy_multiplier = 0.22
+
+	if _world_env and _world_env.environment:
+		_world_env.environment.fog_enabled = true
+		_world_env.environment.fog_mode = Environment.FOG_MODE_DEPTH
+		_world_env.environment.fog_depth_begin = 110.0
+		_world_env.environment.fog_depth_end = 740.0
+		_world_env.environment.fog_light_color = Color(0.08, 0.13, 0.24)
+
+	var enh := get_tree().get_first_node_in_group("world_enhancer")
+	if enh and enh.has_method("sync_atmosphere"):
+		enh.sync_atmosphere(1.0, true, false)
 
 
 # ===========================================================================
@@ -692,6 +741,10 @@ func _on_fade_black_complete() -> void:
 	if event_system:
 		event_system.cleanup_event_entities()
 
+	var trash_gen := get_tree().get_first_node_in_group("trash_pile_generator")
+	if trash_gen and trash_gen.has_method("replenish_if_low"):
+		trash_gen.replenish_if_low(120)
+
 	var player := get_tree().get_first_node_in_group("player")
 	if player and player.has_method("on_new_day_started"):
 		player.on_new_day_started()
@@ -711,6 +764,10 @@ func _on_fade_retry_complete() -> void:
 
 	if event_system:
 		event_system.cleanup_event_entities()
+
+	var trash_gen := get_tree().get_first_node_in_group("trash_pile_generator")
+	if trash_gen and trash_gen.has_method("replenish_if_low"):
+		trash_gen.replenish_if_low(120)
 
 	var player := get_tree().get_first_node_in_group("player")
 	if player and player.has_method("on_day_retried"):
