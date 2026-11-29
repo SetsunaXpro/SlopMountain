@@ -23,8 +23,10 @@ var _valley_center: Vector2 = Vector2(412.0, 485.0)
 var _exclusion_pads: Array[Dictionary] = []
 
 var _grass_shader_mat: ShaderMaterial = null
+var _distant_grass_shader_mat: ShaderMaterial = null
 var _fern_shader_mat: ShaderMaterial = null
 var _flower_shader_mat: ShaderMaterial = null
+var _butterfly_mmi: MultiMeshInstance3D = null
 var _cloud_mat: StandardMaterial3D = null
 var _cloud_pivot: Node3D = null
 var _night_sky_group: Node3D = null
@@ -61,6 +63,7 @@ func _build_all() -> void:
 	_setup_postprocess_and_shadows()
 	_build_meadow_foliage()
 	_build_meadow_bushes()
+	_build_meadow_butterflies()
 	_build_stylized_clouds()
 	_build_night_sky_stars_and_moon()
 	_build_ambient_motes()
@@ -180,6 +183,9 @@ func sync_atmosphere(progress: float, is_night: bool, is_evernight: bool) -> voi
 
 	if _night_sky_group != null and is_instance_valid(_night_sky_group):
 		_night_sky_group.visible = (is_night and not is_evernight)
+
+	if _butterfly_mmi != null and is_instance_valid(_butterfly_mmi):
+		_butterfly_mmi.visible = (not is_night) and (not is_evernight) and (progress < 0.82)
 
 	if _motes_mat != null:
 		if is_evernight:
@@ -607,22 +613,23 @@ void fragment() {
 	return mat
 
 
-## Tightly rooted 5-blade stylized meadow tuft (-0.14m soil embed -> zero floating on slopes)
+## Lush 6-blade curved Ghibli meadow tuft (-0.15m soil embed -> zero floating on slopes!)
 func _create_grass_tuft_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var blade_specs := [
-		{"ang": 0.15, "w": 0.21, "h": 0.64, "lean": 0.20, "off": Vector2(0.03, 0.02)},
-		{"ang": 1.38, "w": 0.19, "h": 0.56, "lean": 0.23, "off": Vector2(-0.09, 0.07)},
-		{"ang": 2.68, "w": 0.22, "h": 0.72, "lean": 0.19, "off": Vector2(-0.06, -0.10)},
-		{"ang": 3.95, "w": 0.18, "h": 0.52, "lean": 0.24, "off": Vector2(0.11, -0.07)},
-		{"ang": 5.20, "w": 0.20, "h": 0.62, "lean": 0.21, "off": Vector2(0.02, 0.12)},
+		{"ang": 0.12, "w": 0.24, "h": 0.72, "lean": 0.24, "off": Vector2(0.03, 0.02)},
+		{"ang": 1.18, "w": 0.22, "h": 0.62, "lean": 0.27, "off": Vector2(-0.10, 0.08)},
+		{"ang": 2.24, "w": 0.25, "h": 0.80, "lean": 0.22, "off": Vector2(-0.07, -0.11)},
+		{"ang": 3.30, "w": 0.21, "h": 0.58, "lean": 0.28, "off": Vector2(0.12, -0.07)},
+		{"ang": 4.38, "w": 0.23, "h": 0.68, "lean": 0.25, "off": Vector2(0.02, 0.13)},
+		{"ang": 5.42, "w": 0.20, "h": 0.54, "lean": 0.26, "off": Vector2(-0.12, -0.02)},
 	]
 
-	var c_root := Color(0.19, 0.29, 0.09)
-	var c_mid  := Color(0.32, 0.51, 0.14)
-	var c_tip  := Color(0.56, 0.73, 0.22)
+	var c_root := Color(0.18, 0.30, 0.09)
+	var c_mid  := Color(0.32, 0.54, 0.15)
+	var c_tip  := Color(0.60, 0.78, 0.24)
 
 	for spec in blade_specs:
 		var ang: float = float(spec["ang"])
@@ -633,12 +640,12 @@ func _create_grass_tuft_mesh() -> ArrayMesh:
 
 		var dir := Vector3(cos(ang), 0.0, sin(ang))
 		var side := Vector3(-sin(ang), 0.0, cos(ang))
-		var base := Vector3(off.x, -0.14, off.y)
+		var base := Vector3(off.x, -0.15, off.y)
 
 		var p0l := base - side * hw
 		var p0r := base + side * hw
-		var p1l := base + Vector3(0.0, h * 0.56, 0.0) + dir * (lean * 0.42) - side * (hw * 0.54)
-		var p1r := base + Vector3(0.0, h * 0.56, 0.0) + dir * (lean * 0.42) + side * (hw * 0.54)
+		var p1l := base + Vector3(0.0, h * 0.56, 0.0) + dir * (lean * 0.42) - side * (hw * 0.52)
+		var p1r := base + Vector3(0.0, h * 0.56, 0.0) + dir * (lean * 0.42) + side * (hw * 0.52)
 		var p2  := base + Vector3(0.0, h, 0.0) + dir * lean
 
 		_push_tri(st, p0l, p0r, p1r, c_root, c_root, c_mid, Vector2(0, 0), Vector2(1, 0), Vector2(1, 0.55))
@@ -647,6 +654,74 @@ func _create_grass_tuft_mesh() -> ArrayMesh:
 
 	st.generate_normals()
 	return st.commit()
+
+
+## Ultra-light 3-triangle broad meadow clump for distant rolling hills (0-168m at near-zero GPU cost!)
+func _create_distant_grass_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var c_root := Color(0.20, 0.34, 0.10)
+	var c_tip  := Color(0.58, 0.76, 0.24)
+	for i in range(3):
+		var ang := float(i) * (TAU / 3.0) + 0.3
+		var dir := Vector3(cos(ang), 0.0, sin(ang))
+		var side := Vector3(-sin(ang), 0.0, cos(ang))
+		var hw := 0.24
+		var h := 0.82 + float(i % 2) * 0.14
+		var base := dir * 0.06 + Vector3(0.0, -0.18, 0.0)
+		var p0l := base - side * hw
+		var p0r := base + side * hw
+		var p2  := base + Vector3(0.0, h, 0.0) + dir * 0.26
+		_push_tri(st, p0l, p0r, p2, c_root, c_root, c_tip, Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 1.0))
+
+	st.generate_normals()
+	return st.commit()
+
+
+## Lightweight GPU wind shader for Tier-2 distant rolling hill grass (no per-vertex player check!)
+func _create_distant_grass_shader(fade_start: float, fade_end: float) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+uniform float fade_start = %.1f;
+uniform float fade_end = %.1f;
+
+varying vec3 v_patch;
+varying float v_tip;
+
+void vertex() {
+	vec3 inst_world = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float cam_dist = distance(CAMERA_POSITION_WORLD, inst_world);
+	float dist_scale = 1.0 - smoothstep(fade_start, fade_end, cam_dist);
+
+	float h_factor = clamp(UV.y, 0.0, 1.0);
+	v_tip = h_factor;
+
+	float p1 = sin(inst_world.x * 0.038 + inst_world.z * 0.028) * 0.5 + 0.5;
+	float p2 = cos(inst_world.x * 0.082 - inst_world.z * 0.075) * 0.5 + 0.5;
+	v_patch = mix(vec3(0.76, 1.00, 0.74), vec3(1.12, 1.08, 0.76), clamp(p1 * 0.65 + p2 * 0.35, 0.0, 1.0));
+
+	float gust = sin(TIME * 1.85 + inst_world.x * 0.14 + inst_world.z * 0.11);
+	float bend = gust * 0.16 * h_factor * h_factor;
+	vec3 pos = VERTEX * dist_scale;
+	pos.x += bend;
+	pos.z += bend * 0.5;
+	VERTEX = pos;
+	NORMAL = vec3(0.0, 1.0, 0.0);
+}
+
+void fragment() {
+	ALBEDO = COLOR.rgb * v_patch;
+	ROUGHNESS = 0.85;
+	SPECULAR = 0.08;
+	BACKLIGHT = vec3(0.28, 0.40, 0.14) * v_tip;
+}
+""" % [fade_start, fade_end]
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	return mat
 
 
 func _create_fern_mesh() -> ArrayMesh:
@@ -684,32 +759,67 @@ func _create_wildflower_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var c_stem := Color(0.30, 0.54, 0.18)
+	var c_stem := Color(0.28, 0.54, 0.16)
+	var c_center := Color(1.0, 0.88, 0.25)
 	var c_petal := Color(1.0, 1.0, 1.0)
 
 	var stems := [
-		{"off": Vector2(0.0, 0.0), "h": 0.56, "tilt": Vector2(0.04, 0.03)},
-		{"off": Vector2(0.11, 0.07), "h": 0.46, "tilt": Vector2(0.06, -0.04)},
+		{"off": Vector2(0.0, 0.0), "h": 0.62, "tilt": Vector2(0.04, 0.03)},
+		{"off": Vector2(0.12, 0.08), "h": 0.50, "tilt": Vector2(0.07, -0.04)},
+		{"off": Vector2(-0.10, 0.09), "h": 0.44, "tilt": Vector2(-0.06, 0.05)},
 	]
 
 	for sp in stems:
 		var off: Vector2 = sp["off"]
 		var h: float = float(sp["h"])
 		var tilt: Vector2 = sp["tilt"]
-		var base := Vector3(off.x, -0.12, off.y)
+		var base := Vector3(off.x, -0.14, off.y)
 		var top := Vector3(off.x + tilt.x, h, off.y + tilt.y)
 
-		_push_tri(st, base + Vector3(-0.028, 0, 0), base + Vector3(0.028, 0, 0), top, c_stem, c_stem, c_stem, Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 0.85))
-		_push_tri(st, base + Vector3(0, 0, -0.028), base + Vector3(0, 0, 0.028), top, c_stem, c_stem, c_stem, Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 0.85))
+		_push_tri(st, base + Vector3(-0.03, 0, 0), base + Vector3(0.03, 0, 0), top, c_stem, c_stem, c_stem, Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 0.85))
+		_push_tri(st, base + Vector3(0, 0, -0.03), base + Vector3(0, 0, 0.03), top, c_stem, c_stem, c_stem, Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 0.85))
 
-		var r := 0.14
-		for k in range(4):
-			var a0 := float(k) * (TAU / 4.0)
-			var a1 := a0 + (TAU / 4.0) * 0.78
+		var r := 0.155
+		for k in range(5):
+			var a0 := float(k) * (TAU / 5.0)
+			var a1 := a0 + (TAU / 5.0) * 0.78
 			var p_a := top + Vector3(cos(a0) * r, 0.055, sin(a0) * r)
 			var p_b := top + Vector3(cos(a1) * r, 0.055, sin(a1) * r)
-			var p_c := top + Vector3(0.0, -0.01, 0.0)
-			_push_tri(st, p_c, p_a, p_b, c_petal, c_petal, c_petal, Vector2(0.5, 0.92), Vector2(0.0, 1.0), Vector2(1.0, 1.0))
+			var p_c := top + Vector3(0.0, -0.005, 0.0)
+			_push_tri(st, p_c, p_a, p_b, c_center, c_petal, c_petal, Vector2(0.5, 0.92), Vector2(0.0, 1.0), Vector2(1.0, 1.0))
+
+	st.generate_normals()
+	return st.commit()
+
+
+## Tall swaying mountain lupine / lavender flower spires for vertical meadow variety!
+func _create_lupine_spire_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var c_stem := Color(0.24, 0.48, 0.15)
+	var c_bloom_bot := Color(0.76, 0.72, 0.84)
+	var c_bloom_top := Color(1.0, 1.0, 1.0)
+
+	var stalks := [
+		{"off": Vector2(0.0, 0.0), "h": 1.02, "r": 0.13},
+		{"off": Vector2(0.14, 0.06), "h": 0.82, "r": 0.11},
+	]
+	for sp in stalks:
+		var off: Vector2 = sp["off"]
+		var h: float = float(sp["h"])
+		var r: float = float(sp["r"])
+		var b := Vector3(off.x, -0.14, off.y)
+		var mid := Vector3(off.x, h * 0.42, off.y)
+		var tip := Vector3(off.x, h, off.y)
+		_push_tri(st, b + Vector3(-0.035, 0, 0), b + Vector3(0.035, 0, 0), mid, c_stem, c_stem, c_stem, Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 0.45))
+		_push_tri(st, b + Vector3(0, 0, -0.035), b + Vector3(0, 0, 0.035), mid, c_stem, c_stem, c_stem, Vector2(0, 0), Vector2(1, 0), Vector2(0.5, 0.45))
+		for k in range(4):
+			var a0 := float(k) * (TAU / 4.0)
+			var a1 := a0 + (TAU / 4.0)
+			var p0 := mid + Vector3(cos(a0) * r, 0.0, sin(a0) * r)
+			var p1 := mid + Vector3(cos(a1) * r, 0.0, sin(a1) * r)
+			_push_tri(st, p0, p1, tip, c_bloom_bot, c_bloom_bot, c_bloom_top, Vector2(0, 0.5), Vector2(1, 0.5), Vector2(0.5, 1.0))
 
 	st.generate_normals()
 	return st.commit()
@@ -764,19 +874,31 @@ func _build_meadow_foliage() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20260827
 
-	# --- A. Spatial-Chunked Swaying Meadow Grass (8,500 tight 5-blade tufts, GPU-friendly culling) ---
-	_grass_shader_mat = _create_foliage_wind_shader(0.14, 1.95, 36.0, 56.0, Vector3(0.30, 0.42, 0.14), true)
+	# --- A1. TIER 1 Hero Lush Meadow Grass (16,000 thick 6-blade tufts, 0-78m, player boot parting!) ---
+	_grass_shader_mat = _create_foliage_wind_shader(0.15, 2.0, 52.0, 76.0, Vector3(0.32, 0.46, 0.15), true)
 	var grass_mesh := _create_grass_tuft_mesh()
 	var grass_xforms: Array[Transform3D] = []
 	var grass_colors: Array[Color] = []
 
-	# Ring 1: Lush density right around Spawn, Basecamp, Lake Shore & Outpost (6,200 tufts)
+	# Dense hero carpet around Spawn, Basecamp, Lake Shore, Outpost & surrounding slopes (16,000 tufts!)
 	var attempts := 0
-	var target_hero := 6200
+	var target_hero := 16000
+	var outpost_pos := Vector2(450.5, 474.1)
+	var n2_node := _world_root.get_node_or_null("Node3D2") as Node3D
+	if n2_node != null:
+		outpost_pos = Vector2(n2_node.global_position.x, n2_node.global_position.z)
+
 	while grass_xforms.size() < target_hero and attempts < target_hero * 5:
 		attempts += 1
-		var anchor := _spawn_pos if (attempts % 3 == 0) else _valley_center
-		var max_r := 68.0 if (attempts % 3 == 0) else 124.0
+		var slot := attempts % 4
+		var anchor := _valley_center
+		var max_r := 148.0
+		if slot == 0:
+			anchor = _spawn_pos
+			max_r = 72.0
+		elif slot == 1:
+			anchor = outpost_pos
+			max_r = 75.0
 		var ang := rng.randf() * TAU
 		var rad := sqrt(rng.randf()) * max_r
 		var x := anchor.x + cos(ang) * rad
@@ -785,96 +907,110 @@ func _build_meadow_foliage() -> void:
 		if _is_excluded(p2, 1.0):
 			continue
 		var h := _get_height(x, z)
-		if is_nan(h) or h < _water_level + 1.1 or h > 175.0:
+		if is_nan(h) or h < _water_level + 0.95 or h > 185.0:
 			continue
 		var n := _get_normal(x, z)
-		if n.y < 0.66:
+		if n.y < 0.62:
 			continue
 
-		var sc := rng.randf_range(0.92, 1.48)
+		var sc := rng.randf_range(0.95, 1.56)
 		var b := _aligned_basis(n, rng.randf() * TAU, 0.88)
-		b = b.scaled(Vector3(sc, sc * rng.randf_range(0.86, 1.22), sc))
+		b = b.scaled(Vector3(sc, sc * rng.randf_range(0.86, 1.24), sc))
 		grass_xforms.append(Transform3D(b, Vector3(x, h - 0.04, z)))
-		var shade := rng.randf_range(0.84, 1.12)
-		var warm := rng.randf_range(-0.04, 0.07)
-		grass_colors.append(Color(clampf(shade + warm, 0.65, 1.2), clampf(shade + 0.02, 0.65, 1.2), clampf(shade - warm * 0.6, 0.55, 1.12)))
+		var shade := rng.randf_range(0.84, 1.14)
+		var warm := rng.randf_range(-0.04, 0.08)
+		grass_colors.append(Color(clampf(shade + warm, 0.65, 1.22), clampf(shade + 0.03, 0.65, 1.22), clampf(shade - warm * 0.6, 0.55, 1.14)))
 
-	# Ring 2: Outer hillside meadow fill out to 200m (2,300 tufts)
-	var outer_attempts := 0
-	var target_total := target_hero + 2300
-	while grass_xforms.size() < target_total and outer_attempts < 16000:
-		outer_attempts += 1
+	_spawn_chunked_multimesh("MeadowGrass", grass_mesh, _grass_shader_mat, grass_xforms, grass_colors, 52.0, 80.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+	# --- A2. TIER 2 Distant Rolling Hill Grass (15,000 ultra-light 3-tri clumps reaching 170m across the lake & mountains!) ---
+	_distant_grass_shader_mat = _create_distant_grass_shader(132.0, 166.0)
+	var dist_grass_mesh := _create_distant_grass_mesh()
+	var dgrass_xforms: Array[Transform3D] = []
+	var dgrass_colors: Array[Color] = []
+	var dist_center := Vector2(408.0, 465.0)
+	attempts = 0
+	while dgrass_xforms.size() < 15000 and attempts < 65000:
+		attempts += 1
 		var ang := rng.randf() * TAU
-		var rad := lerpf(108.0, 200.0, sqrt(rng.randf()))
-		var x := _valley_center.x + cos(ang) * rad
-		var z := _valley_center.y + sin(ang) * rad
+		var rad := sqrt(rng.randf()) * 320.0
+		var x := dist_center.x + cos(ang) * rad
+		var z := dist_center.y + sin(ang) * rad
 		var p2 := Vector2(x, z)
-		if _is_excluded(p2, 1.0):
+		if _is_excluded(p2, 1.05):
 			continue
 		var h := _get_height(x, z)
-		if is_nan(h) or h < _water_level + 1.4 or h > 180.0:
+		if is_nan(h) or h < _water_level + 1.1 or h > 205.0:
 			continue
 		var n := _get_normal(x, z)
-		if n.y < 0.66:
+		if n.y < 0.60:
 			continue
-		var sc := rng.randf_range(1.10, 1.62)
+		var sc := rng.randf_range(1.25, 1.95)
 		var b := _aligned_basis(n, rng.randf() * TAU, 0.85)
-		b = b.scaled(Vector3(sc, sc * rng.randf_range(0.88, 1.18), sc))
-		grass_xforms.append(Transform3D(b, Vector3(x, h - 0.06, z)))
-		var shade := rng.randf_range(0.84, 1.08)
-		grass_colors.append(Color(shade, shade * 1.02, shade * 0.92))
+		b = b.scaled(Vector3(sc, sc * rng.randf_range(0.88, 1.20), sc))
+		dgrass_xforms.append(Transform3D(b, Vector3(x, h - 0.06, z)))
+		var shade := rng.randf_range(0.82, 1.12)
+		dgrass_colors.append(Color(shade * 1.02, shade * 1.04, shade * 0.90))
 
-	_spawn_chunked_multimesh("MeadowGrass", grass_mesh, _grass_shader_mat, grass_xforms, grass_colors, 60.0, 60.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	_spawn_chunked_multimesh("DistantHillGrass", dist_grass_mesh, _distant_grass_shader_mat, dgrass_xforms, dgrass_colors, 76.0, 172.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
-	# --- B. Chunked Swaying Forest Ferns (1,200 rosettes) ---
-	_fern_shader_mat = _create_foliage_wind_shader(0.10, 1.55, 36.0, 54.0, Vector3(0.22, 0.40, 0.12), false)
+	# --- B. Chunked Swaying Forest Ferns (2,200 rosettes, 0-85m) ---
+	_fern_shader_mat = _create_foliage_wind_shader(0.11, 1.60, 56.0, 82.0, Vector3(0.24, 0.44, 0.14), false)
 	var fern_mesh := _create_fern_mesh()
 	var fern_xforms: Array[Transform3D] = []
 	var fern_colors: Array[Color] = []
 	attempts = 0
-	while fern_xforms.size() < 1200 and attempts < 11000:
+	while fern_xforms.size() < 2200 and attempts < 18000:
 		attempts += 1
 		var ang := rng.randf() * TAU
-		var rad := sqrt(rng.randf()) * 165.0
+		var rad := sqrt(rng.randf()) * 210.0
 		var x := _valley_center.x + cos(ang) * rad
 		var z := _valley_center.y + sin(ang) * rad
 		var p2 := Vector2(x, z)
 		if _is_excluded(p2, 1.05):
 			continue
 		var h := _get_height(x, z)
-		if is_nan(h) or h < _water_level + 1.5 or h > 170.0:
+		if is_nan(h) or h < _water_level + 1.4 or h > 180.0:
 			continue
 		var n := _get_normal(x, z)
-		if n.y < 0.65:
+		if n.y < 0.64:
 			continue
 		var clump := sin(x * 0.065) * cos(z * 0.072) + cos((x - z) * 0.04)
-		if clump < -0.15 and rng.randf() < 0.65:
+		if clump < -0.15 and rng.randf() < 0.62:
 			continue
-		var sc := rng.randf_range(0.88, 1.52)
+		var sc := rng.randf_range(0.92, 1.58)
 		var b := _aligned_basis(n, rng.randf() * TAU, 0.85).scaled(Vector3(sc, sc, sc))
 		fern_xforms.append(Transform3D(b, Vector3(x, h - 0.05, z)))
-		var sh := rng.randf_range(0.78, 1.08)
-		fern_colors.append(Color(sh * 0.88, sh * 1.02, sh * 0.86))
+		var sh := rng.randf_range(0.78, 1.10)
+		fern_colors.append(Color(sh * 0.88, sh * 1.04, sh * 0.86))
 
-	_spawn_chunked_multimesh("AlpineFerns", fern_mesh, _fern_shader_mat, fern_xforms, fern_colors, 64.0, 58.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	_spawn_chunked_multimesh("AlpineFerns", fern_mesh, _fern_shader_mat, fern_xforms, fern_colors, 64.0, 86.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
-	# --- C. Chunked Swaying Alpine Wildflowers (1,800 colorful flower patches) ---
-	_flower_shader_mat = _create_foliage_wind_shader(0.13, 2.2, 36.0, 54.0, Vector3(0.40, 0.36, 0.22), false)
+	# --- C1. Chunked Swaying Alpine Wildflower Bouquets (3,400 lush colorful clusters, 0-92m) ---
+	_flower_shader_mat = _create_foliage_wind_shader(0.14, 2.25, 62.0, 88.0, Vector3(0.42, 0.38, 0.24), false)
 	var flower_mesh := _create_wildflower_mesh()
 	var flower_xforms: Array[Transform3D] = []
 	var flower_colors: Array[Color] = []
 	var flower_palette := [
-		Color(1.00, 0.84, 0.24),
-		Color(1.00, 0.56, 0.22),
-		Color(0.56, 0.82, 1.00),
-		Color(1.00, 0.96, 0.88),
-		Color(0.98, 0.58, 0.74),
+		Color(1.00, 0.84, 0.20), # Golden buttercup
+		Color(1.00, 0.54, 0.18), # Tangerine marigold
+		Color(0.52, 0.82, 1.00), # Alpine forget-me-not
+		Color(1.00, 0.97, 0.90), # Ivory mountain daisy
+		Color(1.00, 0.56, 0.76), # Wild rose blossom
+		Color(0.76, 0.56, 1.00), # Mountain violet
 	]
 	attempts = 0
-	while flower_xforms.size() < 1800 and attempts < 22000:
+	while flower_xforms.size() < 3400 and attempts < 36000:
 		attempts += 1
-		var anchor := _spawn_pos if (attempts % 3 == 0) else _valley_center
-		var max_r := 76.0 if (attempts % 3 == 0) else 155.0
+		var slot := attempts % 4
+		var anchor := _valley_center
+		var max_r := 215.0
+		if slot == 0:
+			anchor = _spawn_pos
+			max_r = 85.0
+		elif slot == 1:
+			anchor = outpost_pos
+			max_r = 85.0
 		var ang := rng.randf() * TAU
 		var rad := sqrt(rng.randf()) * max_r
 		var x := anchor.x + cos(ang) * rad
@@ -882,34 +1018,70 @@ func _build_meadow_foliage() -> void:
 		var p2 := Vector2(x, z)
 		if _is_excluded(p2, 1.0):
 			continue
-		var patch := sin(x * 0.075 + 0.5) * cos(z * 0.082) + sin((x + z) * 0.048)
-		if patch < 0.16:
+		var patch := sin(x * 0.072 + 0.5) * cos(z * 0.078) + sin((x + z) * 0.045)
+		if patch < 0.08:
 			continue
 		var h := _get_height(x, z)
-		if is_nan(h) or h < _water_level + 1.6 or h > 165.0:
+		if is_nan(h) or h < _water_level + 1.4 or h > 175.0:
 			continue
 		var n := _get_normal(x, z)
-		if n.y < 0.70:
+		if n.y < 0.66:
 			continue
-		var sc := rng.randf_range(0.95, 1.52)
+		var sc := rng.randf_range(0.98, 1.60)
 		var b := _aligned_basis(n, rng.randf() * TAU, 0.80).scaled(Vector3(sc, sc, sc))
 		flower_xforms.append(Transform3D(b, Vector3(x, h - 0.03, z)))
 		var col_idx := int(abs(floor((x * 0.03 + z * 0.04) * 2.7))) % flower_palette.size()
-		if rng.randf() < 0.25:
+		if rng.randf() < 0.28:
 			col_idx = rng.randi() % flower_palette.size()
 		flower_colors.append(flower_palette[col_idx])
 
-	_spawn_chunked_multimesh("AlpineWildflowers", flower_mesh, _flower_shader_mat, flower_xforms, flower_colors, 64.0, 58.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	_spawn_chunked_multimesh("AlpineWildflowers", flower_mesh, _flower_shader_mat, flower_xforms, flower_colors, 64.0, 92.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
-	# --- D. Swaying Lakeside Reeds & Cattails (240 clumps along actual Waterbody waterline) ---
+	# --- C2. Tall Swaying Alpine Lupine / Lavender Flower Spires (1,000 stalks, 0-108m!) ---
+	var lupine_mesh := _create_lupine_spire_mesh()
+	var lupine_xforms: Array[Transform3D] = []
+	var lupine_colors: Array[Color] = []
+	var lupine_palette := [
+		Color(0.64, 0.46, 0.98), # Wild alpine lupine violet
+		Color(0.50, 0.66, 1.00), # Periwinkle blue
+		Color(0.96, 0.48, 0.72), # Pink fireweed
+		Color(0.98, 0.86, 0.36), # Goldenrod spire
+	]
+	attempts = 0
+	while lupine_xforms.size() < 1000 and attempts < 14000:
+		attempts += 1
+		var ang := rng.randf() * TAU
+		var rad := sqrt(rng.randf()) * 220.0
+		var x := dist_center.x + cos(ang) * rad
+		var z := dist_center.y + sin(ang) * rad
+		var p2 := Vector2(x, z)
+		if _is_excluded(p2, 1.05):
+			continue
+		var patch := cos(x * 0.068 - 0.4) * sin(z * 0.072 + 0.6)
+		if patch < 0.14:
+			continue
+		var h := _get_height(x, z)
+		if is_nan(h) or h < _water_level + 1.6 or h > 175.0:
+			continue
+		var n := _get_normal(x, z)
+		if n.y < 0.68:
+			continue
+		var sc := rng.randf_range(0.90, 1.48)
+		var b := _aligned_basis(n, rng.randf() * TAU, 0.65).scaled(Vector3(sc, sc, sc))
+		lupine_xforms.append(Transform3D(b, Vector3(x, h - 0.04, z)))
+		lupine_colors.append(lupine_palette[int(abs(floor((x + z) * 0.05))) % lupine_palette.size()])
+
+	_spawn_chunked_multimesh("AlpineLupines", lupine_mesh, _flower_shader_mat, lupine_xforms, lupine_colors, 72.0, 108.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+	# --- D. Swaying Lakeside Reeds & Cattails (450 clumps along actual Waterbody waterline, 0-130m) ---
 	var reed_mesh := _create_reed_mesh()
 	var reed_xforms: Array[Transform3D] = []
 	var reed_colors: Array[Color] = []
 	attempts = 0
-	while reed_xforms.size() < 240 and attempts < 14000:
+	while reed_xforms.size() < 450 and attempts < 22000:
 		attempts += 1
-		var x := rng.randf_range(260.0, 600.0)
-		var z := rng.randf_range(240.0, 580.0)
+		var x := rng.randf_range(220.0, 640.0)
+		var z := rng.randf_range(210.0, 600.0)
 		var p2 := Vector2(x, z)
 		if _is_excluded(p2, 1.0):
 			continue
@@ -917,15 +1089,15 @@ func _build_meadow_foliage() -> void:
 		if is_nan(h) or h < _water_level - 0.25 or h > _water_level + 2.2:
 			continue
 		var n := _get_normal(x, z)
-		if n.y < 0.60:
+		if n.y < 0.58:
 			continue
-		var sc := rng.randf_range(0.92, 1.48)
+		var sc := rng.randf_range(0.95, 1.55)
 		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc, sc))
 		reed_xforms.append(Transform3D(b, Vector3(x, h - 0.10, z)))
-		reed_colors.append(Color(rng.randf_range(0.85, 1.10), rng.randf_range(0.90, 1.12), rng.randf_range(0.80, 1.00)))
+		reed_colors.append(Color(rng.randf_range(0.85, 1.12), rng.randf_range(0.92, 1.14), rng.randf_range(0.80, 1.02)))
 
 	if not reed_xforms.is_empty():
-		_spawn_chunked_multimesh("LakesideReeds", reed_mesh, _fern_shader_mat, reed_xforms, reed_colors, 80.0, 85.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		_spawn_chunked_multimesh("LakesideReeds", reed_mesh, _fern_shader_mat, reed_xforms, reed_colors, 80.0, 132.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 
 
 # ===========================================================================
@@ -1004,7 +1176,109 @@ func _build_meadow_bushes() -> void:
 		var tint := rng.randf_range(0.84, 1.14)
 		bush_colors.append(Color(tint * rng.randf_range(0.92, 1.08), tint, tint * rng.randf_range(0.84, 1.0)))
 
-	_spawn_chunked_multimesh("AlpineBushes", bush_mesh, bush_mat, bush_xforms, bush_colors, 60.0, 140.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	_spawn_chunked_multimesh("AlpineBushes", bush_mesh, bush_mat, bush_xforms, bush_colors, 68.0, 175.0, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+
+## Animated GPU-flapping daytime butterflies hovering over the wildflower meadows (1 draw call!)
+func _build_meadow_butterflies() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c_body := Color(0.18, 0.14, 0.10)
+	var c_wing := Color(1.0, 1.0, 1.0)
+	# Left upper & lower wing
+	_push_tri(st, Vector3(0.0, 0.0, 0.06), Vector3(-0.18, 0.04, 0.14), Vector3(-0.14, 0.0, -0.02), c_body, c_wing, c_wing, Vector2(0, 0), Vector2(1, 1), Vector2(0.8, 0.5))
+	_push_tri(st, Vector3(0.0, 0.0, -0.05), Vector3(-0.13, 0.0, -0.01), Vector3(-0.11, -0.02, -0.14), c_body, c_wing, c_wing, Vector2(0, 0), Vector2(0.8, 0.5), Vector2(0.9, 1.0))
+	# Right upper & lower wing
+	_push_tri(st, Vector3(0.0, 0.0, 0.06), Vector3(0.14, 0.0, -0.02), Vector3(0.18, 0.04, 0.14), c_body, c_wing, c_wing, Vector2(0, 0), Vector2(0.8, 0.5), Vector2(1, 1))
+	_push_tri(st, Vector3(0.0, 0.0, -0.05), Vector3(0.11, -0.02, -0.14), Vector3(0.13, 0.0, -0.01), c_body, c_wing, c_wing, Vector2(0, 0), Vector2(0.9, 1.0), Vector2(0.8, 0.5))
+	st.generate_normals()
+	var bmesh := st.commit()
+
+	var bsh := Shader.new()
+	bsh.code = """shader_type spatial;
+render_mode cull_disabled, unshaded;
+
+void vertex() {
+	vec3 wpos = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float cam_dist = distance(CAMERA_POSITION_WORLD, wpos);
+	float dscale = 1.0 - smoothstep(42.0, 58.0, cam_dist);
+	float ph = wpos.x * 1.37 + wpos.z * 2.13;
+	float flap = sin(TIME * 14.5 + ph) * 1.05;
+	float side = sign(VERTEX.x);
+	float wing_x = abs(VERTEX.x);
+	vec3 pos = VERTEX;
+	pos.x = side * wing_x * cos(flap);
+	pos.y += wing_x * sin(flap);
+
+	// Gentle figure-8 alpine meadow drift
+	float t = TIME * 0.85 + ph;
+	float fx = sin(t) * 1.75;
+	float fz = sin(t * 2.0) * 1.15;
+	float fy = sin(t * 3.1) * 0.36;
+	float yaw = atan(cos(t) * 1.75, cos(t * 2.0) * 2.3);
+	float cy = cos(yaw);
+	float sy = sin(yaw);
+	vec3 rpos = vec3(pos.x * cy + pos.z * sy, pos.y, -pos.x * sy + pos.z * cy);
+	VERTEX = (rpos * dscale) + vec3(fx, fy, fz);
+}
+
+void fragment() {
+	ALBEDO = COLOR.rgb;
+}
+"""
+	var bmat := ShaderMaterial.new()
+	bmat.shader = bsh
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261129
+	var palette := [
+		Color(1.00, 0.84, 0.24),
+		Color(1.00, 0.56, 0.20),
+		Color(0.55, 0.86, 1.00),
+		Color(1.00, 0.96, 0.90),
+		Color(0.98, 0.64, 0.82),
+	]
+	var xforms: Array[Transform3D] = []
+	var colors: Array[Color] = []
+	var outpost_pos := Vector2(450.5, 474.1)
+	var n2_node := _world_root.get_node_or_null("Node3D2") as Node3D
+	if n2_node != null:
+		outpost_pos = Vector2(n2_node.global_position.x, n2_node.global_position.z)
+
+	var attempts := 0
+	while xforms.size() < 48 and attempts < 600:
+		attempts += 1
+		var anchor := _spawn_pos if (attempts % 3 == 0) else (outpost_pos if (attempts % 3 == 1) else _valley_center)
+		var max_r := 45.0 if (attempts % 3 != 2) else 95.0
+		var ang := rng.randf() * TAU
+		var rad := sqrt(rng.randf()) * max_r
+		var x := anchor.x + cos(ang) * rad
+		var z := anchor.y + sin(ang) * rad
+		var h := _get_height(x, z)
+		if is_nan(h) or h < _water_level + 1.5 or h > 160.0:
+			continue
+		var sc := rng.randf_range(0.95, 1.45)
+		xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * sc), Vector3(x, h + rng.randf_range(0.85, 2.15), z)))
+		colors.append(palette[rng.randi() % palette.size()])
+
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = bmesh
+	mm.instance_count = xforms.size()
+	for i in range(xforms.size()):
+		mm.set_instance_transform(i, xforms[i])
+		mm.set_instance_color(i, colors[i])
+
+	_butterfly_mmi = MultiMeshInstance3D.new()
+	_butterfly_mmi.name = "AlpineButterfliesMM"
+	_butterfly_mmi.multimesh = mm
+	_butterfly_mmi.material_override = bmat
+	_butterfly_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_butterfly_mmi.visibility_range_end = 62.0
+	add_child(_butterfly_mmi)
 
 
 func _spawn_chunked_multimesh(
