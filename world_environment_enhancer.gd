@@ -287,11 +287,11 @@ func _optimize_scatter_nodes_nondestructive() -> void:
 	if not is_instance_valid(_world_root):
 		return
 	var configs := {
-		"BatuKecilScatter":  {"vis_end": 85.0,  "no_shadow": true,  "chunk": 95.0},
-		"BatuNormalScatter": {"vis_end": 145.0, "no_shadow": true,  "chunk": 105.0},
-		"BatuGedeScatter":   {"vis_end": 260.0, "no_shadow": false, "chunk": 120.0},
-		"ProtonScatter":     {"vis_end": 280.0, "no_shadow": false, "chunk": 110.0},
-		"ProtonScatter2":    {"vis_end": 280.0, "no_shadow": false, "chunk": 110.0},
+		"BatuKecilScatter":  {"vis_end": 85.0,  "no_shadow": true,  "chunk": 95.0,  "solid_rocks": true,  "min_r": 0.40},
+		"BatuNormalScatter": {"vis_end": 145.0, "no_shadow": true,  "chunk": 105.0, "solid_rocks": true,  "min_r": 0.35},
+		"BatuGedeScatter":   {"vis_end": 260.0, "no_shadow": false, "chunk": 120.0, "solid_rocks": true,  "min_r": 0.35},
+		"ProtonScatter":     {"vis_end": 280.0, "no_shadow": false, "chunk": 110.0, "solid_rocks": false, "min_r": 0.0},
+		"ProtonScatter2":    {"vis_end": 280.0, "no_shadow": false, "chunk": 110.0, "solid_rocks": false, "min_r": 0.0},
 	}
 	for cname in configs.keys():
 		var node := _world_root.get_node_or_null(cname)
@@ -300,7 +300,7 @@ func _optimize_scatter_nodes_nondestructive() -> void:
 		var cfg: Dictionary = configs[cname]
 		if node.has_signal("build_completed") and not node.is_connected("build_completed", Callable(self, "_optimize_scatter_nodes_nondestructive")):
 			node.connect("build_completed", Callable(self, "_optimize_scatter_nodes_nondestructive"))
-		_consolidate_scatter_node(cname, node, float(cfg["vis_end"]), bool(cfg["no_shadow"]), float(cfg["chunk"]))
+		_consolidate_scatter_node(cname, node, float(cfg["vis_end"]), bool(cfg["no_shadow"]), float(cfg["chunk"]), bool(cfg["solid_rocks"]), float(cfg["min_r"]))
 
 
 func _collect_scatter_mmis(node: Node, out_list: Array[MultiMeshInstance3D]) -> void:
@@ -312,7 +312,7 @@ func _collect_scatter_mmis(node: Node, out_list: Array[MultiMeshInstance3D]) -> 
 		_collect_scatter_mmis(ch, out_list)
 
 
-func _consolidate_scatter_node(cname: String, root_node: Node, vis_end: float, disable_shadow: bool, chunk_size: float) -> void:
+func _consolidate_scatter_node(cname: String, root_node: Node, vis_end: float, disable_shadow: bool, chunk_size: float, add_rock_colliders: bool = false, min_collider_r: float = 0.35) -> void:
 	var src_mmis: Array[MultiMeshInstance3D] = []
 	_collect_scatter_mmis(root_node, src_mmis)
 	if src_mmis.is_empty():
@@ -382,20 +382,52 @@ func _consolidate_scatter_node(cname: String, root_node: Node, vis_end: float, d
 
 	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if disable_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	var b_idx := 0
+	var rock_body: StaticBody3D = null
+	var rock_col_count := 0
+	var sphere_cache: Dictionary = {}
+	if add_rock_colliders:
+		rock_body = StaticBody3D.new()
+		rock_body.name = cname + "_Colliders"
+		rock_body.collision_layer = 1
+		rock_body.collision_mask = 1
+		folder.add_child(rock_body)
+
 	for bkey in buckets.keys():
 		var b: Dictionary = buckets[bkey]
 		var xf_arr: Array = b["xforms"]
 		var col_arr: Array = b["colors"]
 		var has_col: bool = bool(b["has_col"])
+		var mesh_res: Mesh = b["mesh"]
 		var mm_new := MultiMesh.new()
 		mm_new.transform_format = MultiMesh.TRANSFORM_3D
 		mm_new.use_colors = has_col
-		mm_new.mesh = b["mesh"]
+		mm_new.mesh = mesh_res
 		mm_new.instance_count = xf_arr.size()
+		var aabb: AABB = mesh_res.get_aabb()
+		var aabb_center: Vector3 = aabb.position + aabb.size * 0.5
+		var base_r: float = clampf(minf(aabb.size.x, aabb.size.z) * 0.44, aabb.size.y * 0.36, aabb.size.y * 0.55)
 		for i in range(xf_arr.size()):
-			mm_new.set_instance_transform(i, xf_arr[i])
+			var w_xf: Transform3D = xf_arr[i]
+			mm_new.set_instance_transform(i, w_xf)
 			if has_col and i < col_arr.size():
 				mm_new.set_instance_color(i, col_arr[i])
+			if rock_body != null:
+				var sc_v := w_xf.basis.get_scale()
+				var avg_sc := (absf(sc_v.x) + absf(sc_v.y) + absf(sc_v.z)) / 3.0
+				var world_r := base_r * avg_sc
+				if world_r >= min_collider_r:
+					# Quantize radius to 5cm buckets to share SphereShape3D resources cleanly!
+					var r_key := int(round(world_r * 20.0))
+					var sph: SphereShape3D = sphere_cache.get(r_key, null)
+					if sph == null:
+						sph = SphereShape3D.new()
+						sph.radius = maxf(0.25, float(r_key) / 20.0)
+						sphere_cache[r_key] = sph
+					var cshape := CollisionShape3D.new()
+					cshape.shape = sph
+					cshape.position = w_xf * aabb_center
+					rock_body.add_child(cshape)
+					rock_col_count += 1
 
 		var mmi_new := MultiMeshInstance3D.new()
 		mmi_new.name = "%s_Chunk_%d" % [cname, b_idx]
@@ -408,7 +440,7 @@ func _consolidate_scatter_node(cname: String, root_node: Node, vis_end: float, d
 		folder.add_child(mmi_new)
 		b_idx += 1
 
-	print("WorldEnvironmentEnhancer: Consolidated %s (%d fragmented MMIs -> %d spatial chunks, %d instances preserved)" % [cname, src_mmis.size(), b_idx, total_inst])
+	print("WorldEnvironmentEnhancer: Consolidated %s (%d fragmented MMIs -> %d spatial chunks, %d instances, %d solid rock colliders)" % [cname, src_mmis.size(), b_idx, total_inst, rock_col_count])
 
 
 func _setup_postprocess_and_shadows() -> void:

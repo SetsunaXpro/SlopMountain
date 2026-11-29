@@ -151,6 +151,7 @@ const BUILDABLE_MACHINES: Array[Dictionary] = [
 const HOTBAR_GRID_SLOTS: int = 6
 var selected_hotbar_slot: int = 0
 var has_compass: bool = false
+var _compass_panel: Control = null
 var _compass_label: Label = null
 var _last_compass_text: String = ""
 var _last_compass_col: Color = Color(-1, -1, -1)
@@ -171,11 +172,14 @@ var build_target_position: Vector3 = Vector3.ZERO
 var _build_mat_valid: StandardMaterial3D = null
 var _build_mat_invalid: StandardMaterial3D = null
 
-# Hotbar UI references
-var _build_hotbar_container: HBoxContainer = null
-var _build_slot_panels: Array[PanelContainer] = []
+# Hotbar UI references (Unified Riveted Industrial Machine Dock)
+var _build_hotbar_container: Control = null
+var _build_slot_panels: Array[Panel] = []
+var _build_slot_num_labels: Array[Label] = []
+var _build_slot_icons: Array[TextureRect] = []
 var _build_slot_labels: Array[Label] = []
-var _build_indicator_panel: PanelContainer = null
+var _build_indicator_panel: Panel = null
+var _build_indicator_key_lbl: Label = null
 var _build_indicator_lbl: Label = null
 
 # Buy Menu reference (Items / Mods)
@@ -209,6 +213,7 @@ signal item_bagged(item_id: String, value: float, total_sc: float)
 
 var is_trash_grenade_equipped: bool = false
 var equipped_trash_data: Dictionary = {}
+var _held_orig_scale: Vector3 = Vector3.ONE
 
 const TRASH_SCENE_FALLBACKS: Dictionary = {
 	"plastic": "res://plastic.tscn",
@@ -255,6 +260,14 @@ var _hud_toast_label: Label = null
 var _hud_toast_tween: Tween = null
 var _action_bar: ProgressBar = null
 var _action_bar_style_fill: StyleBoxFlat = null
+
+# First-Person Park Ranger Grabber Claw Viewmodel State
+var _viewmodel: Node3D = null
+var _is_sprinting_now: bool = false
+var _was_on_floor_prev: bool = true
+var _prev_fall_speed: float = 0.0
+var _current_grab_progress: float = 0.0
+var _current_aim_state: int = 0
 
 # ===========================================================================
 # Co-op Multiplayer State
@@ -341,6 +354,7 @@ func _ready() -> void:
 	add_to_group("players")
 	_refresh_multiplayer_authority()
 	if not _is_local_player():
+		_ensure_ranger_viewmodel(false)
 		return
 	check_input_mappings()
 	look_rotation.y = rotation.y
@@ -350,6 +364,25 @@ func _ready() -> void:
 	add_to_group("player")  # Waterbody script uses this group for water physics
 	_ensure_day_night_cycle()
 	_setup_hud()
+	_ensure_ranger_viewmodel(true)
+
+
+func _ensure_ranger_viewmodel(is_local: bool) -> void:
+	var vm_script = load("res://ranger_viewmodel.gd")
+	if vm_script == null:
+		return
+	if is_local:
+		var cam := head.get_node_or_null("Camera3D") as Camera3D
+		if cam and _viewmodel == null:
+			_viewmodel = vm_script.new()
+			cam.add_child(_viewmodel)
+			_viewmodel.setup_third_person_ranger(self, true)
+	else:
+		if _viewmodel == null:
+			_viewmodel = vm_script.new()
+			add_child(_viewmodel)
+			_viewmodel.visible = false
+			_viewmodel.setup_third_person_ranger(self, false)
 
 
 func _input(event: InputEvent) -> void:
@@ -361,6 +394,8 @@ func _input(event: InputEvent) -> void:
 	# Smooth camera look in _input so moving/clicking never stalls rotation
 	if mouse_captured and event is InputEventMouseMotion and not menu_open:
 		rotate_look(event.relative)
+		if is_instance_valid(_viewmodel) and _viewmodel.has_method("on_mouse_look"):
+			_viewmodel.on_mouse_look(event.relative)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -433,10 +468,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			elif event.keycode == KEY_M:
 				toggle_machine_menu()
-				get_viewport().set_input_as_handled()
-				return
-			elif event.keycode == KEY_Q:
-				toggle_quota_menu()
 				get_viewport().set_input_as_handled()
 				return
 
@@ -524,6 +555,17 @@ func _process(delta: float) -> void:
 	if not menu_open:
 		_update_compass_hud()
 	_update_compass_wallhack(delta)
+	if is_instance_valid(_viewmodel) and _viewmodel.has_method("update_viewmodel"):
+		_viewmodel.aim_state = _current_aim_state
+		_viewmodel.grab_progress = _current_grab_progress
+		_viewmodel.is_build_mode = is_building
+		var flag_out := is_instance_valid(_held_flag_node) and _held_flag_node.visible
+		_viewmodel.is_flag_out = flag_out
+		_viewmodel.is_grenade_out = (held_object != null)
+		var hspd := Vector2(velocity.x, velocity.z).length()
+		_viewmodel.update_viewmodel(delta, hspd, is_on_floor(), velocity.y, _is_sprinting_now, menu_open)
+	if is_trash_grenade_equipped and is_instance_valid(held_object):
+		_position_ready_object()
 
 
 func _physics_process(delta: float) -> void:
@@ -582,8 +624,10 @@ func _physics_process(delta: float) -> void:
 	# Modify speed based on sprinting
 	if can_sprint and Input.is_action_pressed(input_sprint):
 		move_speed = sprint_speed
+		_is_sprinting_now = true
 	else:
 		move_speed = base_speed
+		_is_sprinting_now = false
 
 	# Apply desired movement to velocity
 	if can_move:
@@ -598,9 +642,18 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = 0
 		velocity.y = 0
-	
+
+	var pre_vel_y := velocity.y
 	# Use velocity to actually move
 	move_and_slide()
+
+	# Trigger viewmodel landing dip when touching down from a fall
+	var on_floor_now := is_on_floor()
+	if on_floor_now and not _was_on_floor_prev and _prev_fall_speed < -3.5:
+		if is_instance_valid(_viewmodel) and _viewmodel.has_method("trigger_land_bump"):
+			_viewmodel.trigger_land_bump(clampf(-_prev_fall_speed / 9.0, 0.4, 1.3))
+	_was_on_floor_prev = on_floor_now
+	_prev_fall_speed = pre_vel_y if not on_floor_now else 0.0
 
 
 ## Rotate us to look around.
@@ -724,6 +777,13 @@ func bag_object(object: Node) -> void:
 	total_items_in_bag += 1
 	daily_items_bagged += 1
 
+	# Magnetic suction visual into Grabber Claw + jaw-snap recoil punch (exact v1 animation!)
+	if is_instance_valid(_viewmodel):
+		if object is Node3D and _viewmodel.has_method("play_pickup_suction"):
+			_viewmodel.play_pickup_suction((object as Node3D).global_position, id)
+		if _viewmodel.has_method("trigger_grab_punch"):
+			_viewmodel.trigger_grab_punch()
+
 	item_bagged.emit(id, 0.0, slop_credit)
 
 	if max_bag_capacity > 0:
@@ -769,6 +829,7 @@ func _process_hold_pickup(delta: float) -> void:
 
 				_pickup_hold_timer += delta
 				var progress: float = clampf(_pickup_hold_timer / required_time, 0.0, 1.0)
+				_current_grab_progress = progress
 
 				# Green progress bar filling up like breaking a block in Minecraft
 				_show_action_bar(progress, Color(0.25, 0.95, 0.45, 0.95))
@@ -779,12 +840,13 @@ func _process_hold_pickup(delta: float) -> void:
 				return
 
 	# Reset if mouse button released or no longer looking at trash
-	if _pickup_hold_timer > 0.0:
+	if _pickup_hold_timer > 0.0 or _current_grab_progress > 0.0:
 		_reset_pickup_hold()
 
 
 func _reset_pickup_hold() -> void:
 	_pickup_hold_timer = 0.0
+	_current_grab_progress = 0.0
 	_current_pickup_target = null
 	if throw_cooldown_timer <= 0.0:
 		_hide_action_bar()
@@ -917,6 +979,7 @@ func toggle_equip_trash_grenade() -> void:
 	get_tree().current_scene.add_child(instance)
 
 	held_object = instance as RigidBody3D
+	_held_orig_scale = held_object.scale
 	is_trash_grenade_equipped = true
 	equipped_trash_data = item_data
 
@@ -947,7 +1010,30 @@ func holster_equipped_grenade() -> void:
 	_update_hud()
 
 
-## Positions the equipped grenade in the first-person ready pose (bottom-right of view)
+## Computes combined mesh AABB in root_node's local space (accounting for child node offsets/scales)
+func _compute_local_mesh_aabb(root_node: Node3D) -> AABB:
+	var result := AABB()
+	var has_any := false
+	for mi in root_node.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		var rel_tf := Transform3D.IDENTITY
+		var cur: Node = m
+		while cur != null and cur != root_node:
+			if cur is Node3D:
+				rel_tf = (cur as Node3D).transform * rel_tf
+			cur = cur.get_parent()
+		var a: AABB = rel_tf * m.mesh.get_aabb()
+		if not has_any:
+			result = a
+			has_any = true
+		else:
+			result = result.merge(a)
+	return result
+
+
+## Positions the equipped grenade in the first-person gloved Ranger hand (bottom-right of view)
 func _position_ready_object() -> void:
 	if not held_object or not is_instance_valid(held_object):
 		return
@@ -956,14 +1042,32 @@ func _position_ready_object() -> void:
 	held_object.collision_layer = 0
 	held_object.collision_mask = 0
 
-	var target_tf := head.global_transform
-	target_tf.origin = head.global_transform * ready_offset
+	var cam := head.get_node_or_null("Camera3D") as Camera3D
+	var ref_tf: Transform3D = cam.global_transform if cam != null else head.global_transform
+	# Follow the animated gloved throwing hand palm when RangerViewmodel is active!
+	var palm_tf := ref_tf
+	if is_instance_valid(_viewmodel) and "_throw_hand_pivot" in _viewmodel and is_instance_valid(_viewmodel._throw_hand_pivot):
+		palm_tf = (_viewmodel._throw_hand_pivot as Node3D).global_transform
+	else:
+		palm_tf.origin = ref_tf * Vector3(0.30, -0.32, -0.52)
 
-	# Angled posture like holding a grenade
-	target_tf.basis = target_tf.basis.rotated(target_tf.basis.x, deg_to_rad(20))
-	target_tf.basis = target_tf.basis.rotated(target_tf.basis.y, deg_to_rad(-25))
+	# Normalize visual scale gently while cradled in hand so oversized bottles fit cleanly in palm
+	var aabb := _compute_local_mesh_aabb(held_object)
+	var max_dim := maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+	var hand_scale := _held_orig_scale
+	if max_dim > 0.01:
+		var world_max := max_dim * maxf(_held_orig_scale.x, maxf(_held_orig_scale.y, _held_orig_scale.z))
+		if world_max > 0.28:
+			hand_scale = _held_orig_scale * (0.26 / world_max)
 
-	held_object.global_transform = target_tf
+	var seated_height := clampf((aabb.size.y * hand_scale.y) * 0.44, 0.055, 0.125)
+	var palm_seat: Vector3 = palm_tf.origin + palm_tf.basis.y * seated_height - palm_tf.basis.z * 0.01
+	var center_off := aabb.position + aabb.size * 0.5
+	var hand_basis := palm_tf.basis.rotated(palm_tf.basis.x, deg_to_rad(10)).rotated(palm_tf.basis.y, deg_to_rad(-18))
+	hand_basis = hand_basis.scaled_local(hand_scale)
+	# Shift by local mesh center so the item rests squarely inside the cupped gloved palm
+	var final_origin := palm_seat - (hand_basis * center_off)
+	held_object.global_transform = Transform3D(hand_basis, final_origin)
 
 
 # Keep the object in front of the player or in ready position
@@ -994,6 +1098,7 @@ func drop_object():
 		held_object.freeze = false
 		held_object.collision_layer = 1
 		held_object.collision_mask = 1
+		held_object.remove_collision_exception_with(self)
 		held_object = null
 
 
@@ -1009,7 +1114,11 @@ func throw_object():
 	var object = held_object
 	held_object = null
 
-	# Spawn slightly in front of head so it doesn't collide with player
+	# Restore full un-sheared world scale before launching!
+	if is_trash_grenade_equipped:
+		object.global_basis = object.global_basis.orthonormalized().scaled_local(_held_orig_scale)
+
+	# Spawn slightly in front of head so it doesn't collide with player on release
 	var spawn_pos: Vector3 = head.global_position - head.global_basis.z * 0.85 + head.global_basis.y * -0.15
 	object.global_position = spawn_pos
 
@@ -1017,6 +1126,11 @@ func throw_object():
 	object.collision_layer = 1
 	object.collision_mask = 1
 	object.add_collision_exception_with(self)
+	# Re-enable solid player collision cleanly 0.28s after release so thrown trash is never ghosted!
+	get_tree().create_timer(0.28).timeout.connect(func():
+		if is_instance_valid(object) and is_instance_valid(self):
+			object.remove_collision_exception_with(self)
+	)
 
 	# Ensure it can float in water and be re-collected
 	object.add_to_group("floatable")
@@ -1049,6 +1163,8 @@ func throw_object():
 			daily_sc_earned = maxf(0.0, daily_sc_earned - val)
 			slop_credit_changed.emit(slop_credit, -val)
 
+		if is_instance_valid(_viewmodel) and _viewmodel.has_method("trigger_throw_punch"):
+			_viewmodel.trigger_throw_punch()
 		_show_feedback("Hauled %s like a grenade!" % id.capitalize())
 
 		is_trash_grenade_equipped = false
@@ -1104,6 +1220,7 @@ func _setup_hud() -> void:
 
 	_hud_layer = CanvasLayer.new()
 	_hud_layer.name = "TrashBagHUD"
+	_hud_layer.layer = 11
 	add_child(_hud_layer)
 
 	var root := Control.new()
@@ -1111,7 +1228,7 @@ func _setup_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(root)
 
-	# 1. Center Crosshair (explicit center offsets so window resizing stays dead-center)
+	# 1. Center Crosshair (with dark contrast halo so it stays sharp over sky & grass)
 	var crosshair := Label.new()
 	crosshair.text = "+"
 	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1121,16 +1238,19 @@ func _setup_hud() -> void:
 	crosshair.offset_right = 15
 	crosshair.offset_top = -15
 	crosshair.offset_bottom = 15
-	crosshair.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.75))
-	crosshair.add_theme_font_size_override("font_size", 22)
+	crosshair.add_theme_font_override("font", UIAssets.get_font("bold"))
+	crosshair.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.92))
+	crosshair.add_theme_constant_override("outline_size", 3)
+	crosshair.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.10, 0.80))
+	crosshair.add_theme_font_size_override("font_size", 20)
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(crosshair)
 
-	# 2. Action / Cooldown Bar (under crosshair, Minecraft-style)
+	# 2. Action / Cooldown Bar (sleek industrial bar under crosshair)
 	_action_bar = ProgressBar.new()
 	_action_bar.set_anchors_preset(Control.PRESET_CENTER)
-	_action_bar.offset_left = -22
-	_action_bar.offset_right = 22
+	_action_bar.offset_left = -58
+	_action_bar.offset_right = 58
 	_action_bar.offset_top = 18
 	_action_bar.offset_bottom = 24
 	_action_bar.show_percentage = false
@@ -1141,49 +1261,62 @@ func _setup_hud() -> void:
 	_action_bar.visible = false
 
 	var ab_bg := StyleBoxFlat.new()
-	ab_bg.bg_color = Color(0.04, 0.05, 0.07, 0.8)
-	ab_bg.border_color = Color(0.25, 0.3, 0.35, 0.9)
+	ab_bg.bg_color = Color(0.06, 0.075, 0.10, 0.88)
+	ab_bg.border_color = Color(0.21, 0.25, 0.30, 0.95)
 	ab_bg.set_border_width_all(1)
-	ab_bg.corner_radius_top_left = 2
-	ab_bg.corner_radius_top_right = 2
-	ab_bg.corner_radius_bottom_left = 2
-	ab_bg.corner_radius_bottom_right = 2
+	ab_bg.set_corner_radius_all(1)
 	_action_bar.add_theme_stylebox_override("background", ab_bg)
 
 	_action_bar_style_fill = StyleBoxFlat.new()
-	_action_bar_style_fill.bg_color = Color(0.25, 0.95, 0.45, 0.95)
-	_action_bar_style_fill.corner_radius_top_left = 1
-	_action_bar_style_fill.corner_radius_top_right = 1
-	_action_bar_style_fill.corner_radius_bottom_left = 1
-	_action_bar_style_fill.corner_radius_bottom_right = 1
+	_action_bar_style_fill.bg_color = Color(0.27, 0.88, 0.47, 1.0)
+	_action_bar_style_fill.set_corner_radius_all(1)
 	_action_bar.add_theme_stylebox_override("fill", _action_bar_style_fill)
 
 	root.add_child(_action_bar)
 
-	# 3. Aim Interaction Prompt
+	# 3. Aim Interaction Prompt (centered slim gunmetal plate hugging text cleanly)
+	var prompt_center := CenterContainer.new()
+	prompt_center.set_anchors_preset(Control.PRESET_CENTER)
+	prompt_center.offset_left = -280
+	prompt_center.offset_right = 280
+	prompt_center.offset_top = 30
+	prompt_center.offset_bottom = 62
+	prompt_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(prompt_center)
+
 	_hud_prompt_label = Label.new()
-	_hud_prompt_label.set_anchors_preset(Control.PRESET_CENTER)
-	_hud_prompt_label.offset_left = -220
-	_hud_prompt_label.offset_right = 220
-	_hud_prompt_label.offset_top = 30
-	_hud_prompt_label.offset_bottom = 60
 	_hud_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hud_prompt_label.add_theme_color_override("font_color", Color(0.35, 1.0, 0.55, 0.95))
-	_hud_prompt_label.add_theme_font_size_override("font_size", 15)
+	_hud_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_hud_prompt_label.add_theme_font_override("font", UIAssets.get_font("bold"))
+	_hud_prompt_label.add_theme_color_override("font_color", Color(0.38, 0.96, 0.56, 1.0))
+	_hud_prompt_label.add_theme_font_size_override("font_size", 12)
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.08, 0.10, 0.12, 0.86)
+	psb.border_color = Color(0.24, 0.32, 0.36, 0.90)
+	psb.set_border_width_all(1)
+	psb.set_corner_radius_all(2)
+	psb.content_margin_left = 12
+	psb.content_margin_right = 12
+	psb.content_margin_top = 5
+	psb.content_margin_bottom = 5
+	_hud_prompt_label.add_theme_stylebox_override("normal", psb)
 	_hud_prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_prompt_label.visible = false
-	root.add_child(_hud_prompt_label)
+	prompt_center.add_child(_hud_prompt_label)
 
 	# 4. Toast notification for collected / hauled items
 	_hud_toast_label = Label.new()
 	_hud_toast_label.set_anchors_preset(Control.PRESET_CENTER)
-	_hud_toast_label.offset_left = -220
-	_hud_toast_label.offset_right = 220
+	_hud_toast_label.offset_left = -260
+	_hud_toast_label.offset_right = 260
 	_hud_toast_label.offset_top = -62
 	_hud_toast_label.offset_bottom = -32
 	_hud_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hud_toast_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.25, 1.0))
-	_hud_toast_label.add_theme_font_size_override("font_size", 18)
+	_hud_toast_label.add_theme_font_override("font", UIAssets.get_font("extrabold"))
+	_hud_toast_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28, 1.0))
+	_hud_toast_label.add_theme_constant_override("outline_size", 3)
+	_hud_toast_label.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.08, 0.88))
+	_hud_toast_label.add_theme_font_size_override("font_size", 15)
 	_hud_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_toast_label.modulate.a = 0.0
 	root.add_child(_hud_toast_label)
@@ -1262,6 +1395,8 @@ func _update_hud() -> void:
 	_update_machine_hotbar()
 	if is_instance_valid(game_hud):
 		game_hud._refresh_inventory_from_player(self)
+	if is_instance_valid(_viewmodel) and _viewmodel.has_method("sync_ranger_gear"):
+		_viewmodel.sync_ranger_gear(total_items_in_bag, max_bag_capacity if max_bag_capacity > 0 else 12, "hivis_vest" in owned_perks)
 
 	if not is_instance_valid(_hud_sc_label):
 		return
@@ -1348,12 +1483,19 @@ func _update_aim_prompt() -> void:
 		if is_trash_object(target):
 			var item_name: String = target.item_id.capitalize() if "item_id" in target else "Trash"
 			var item_wt: float = _get_object_weight(target)
-			_set_aim_prompt("[Hold L-Click] Bag %s (%.1fkg)" % [item_name, item_wt], Color(0.35, 1.0, 0.55, 0.95))
+			if max_bag_capacity > 0 and total_items_in_bag >= max_bag_capacity:
+				_current_aim_state = 3
+				_set_aim_prompt("🎒 Trash Bag Full (%d/%d)! Sell at NPC [E]" % [total_items_in_bag, max_bag_capacity], Color(1.0, 0.42, 0.30, 0.98))
+			else:
+				_current_aim_state = 1
+				_set_aim_prompt("[Hold L-Click] Bag %s (%.1fkg)" % [item_name, item_wt], Color(0.35, 1.0, 0.55, 0.95))
 			return
 		elif target is RigidBody3D and not held_object:
+			_current_aim_state = 2
 			_set_aim_prompt("[L-Click] Pick Up", Color(0.35, 1.0, 0.55, 0.95))
 			return
 
+	_current_aim_state = 0
 	if _hud_prompt_label.visible:
 		_hud_prompt_label.visible = false
 
@@ -1573,11 +1715,10 @@ func _on_buy_menu_day_started() -> void:
 	capture_mouse()
 
 
-## Toggle the Quota / Quest selection menu open / closed (Q key)
+## Toggle the Quota / Quest selection menu open / closed (ONLY allowed before shift starts — locked silently mid-shift!)
 func toggle_quota_menu() -> void:
 	if is_building:
 		cancel_build_mode()
-	# If the mandatory morning Contract Board from DayNightCycle is already open, do not stack a duplicate
 	var dnc = get_tree().get_first_node_in_group("day_night_cycle")
 	if dnc and "quota_menu" in dnc and is_instance_valid(dnc.quota_menu) and not dnc.quota_menu.is_queued_for_deletion() and dnc.quota_menu.visible:
 		return
@@ -1585,6 +1726,9 @@ func toggle_quota_menu() -> void:
 		quota_menu_instance.queue_free()
 		quota_menu_instance = null
 		capture_mouse()
+		return
+	# Silent lock once shift has begun: contracts can only be selected at the start of the day!
+	if dnc and not dnc.is_waiting_for_day_start:
 		return
 
 	# Close other menus first
@@ -1991,71 +2135,141 @@ func _apply_mat_recursive(node: Node, mat: Material) -> void:
 
 
 func _setup_machine_hotbar(root: Control) -> void:
-	_build_hotbar_container = HBoxContainer.new()
-	_build_hotbar_container.name = "MachineHotbar"
-	_build_hotbar_container.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_build_hotbar_container.alignment = BoxContainer.ALIGNMENT_CENTER
-	_build_hotbar_container.offset_top = -82.0
-	_build_hotbar_container.offset_bottom = -38.0
+	# Unified Riveted Industrial Machine Dock (560x76, flush above 560x22 Keybind Rail -> bottom y=700!)
+	_build_hotbar_container = Control.new()
+	_build_hotbar_container.name = "MachineDock"
+	_build_hotbar_container.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_build_hotbar_container.offset_left = -280.0
+	_build_hotbar_container.offset_right = 280.0
+	_build_hotbar_container.offset_top = -124.0
+	_build_hotbar_container.offset_bottom = -48.0
+	_build_hotbar_container.custom_minimum_size = Vector2(560, 76)
 	_build_hotbar_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_hotbar_container.add_theme_constant_override("separation", 6)
 	root.add_child(_build_hotbar_container)
 
+	var dock_bg := UIAssets.create_texture_rect("res://UI/01_hud/hud_machine_dock_bg.png")
+	dock_bg.position = Vector2.ZERO
+	dock_bg.size = Vector2(560, 76)
+	dock_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_hotbar_container.add_child(dock_bg)
+
 	_build_slot_panels.clear()
+	_build_slot_num_labels.clear()
+	_build_slot_icons.clear()
 	_build_slot_labels.clear()
 
-	# 6 compact slots (70x44 each) + Build Action (84x44) + 6*6px gaps = 540px total
-	# Fits cleanly inside the 607px center gap between Pack Caddy (x=22..329) and Equipped Rail (x=936..1258)
+	# 6 precision bays snapped inside hud_machine_dock_bg.png cutouts (x = 22 + i * 68, y = 13, 62x50)
 	for i in range(HOTBAR_GRID_SLOTS):
-		var panel = PanelContainer.new()
-		panel.custom_minimum_size = Vector2(70, 44)
+		var panel := Panel.new()
+		panel.position = Vector2(22.0 + float(i) * 68.0, 13.0)
+		panel.size = Vector2(62, 50)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-		var lbl = Label.new()
-		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		var num_lbl := Label.new()
+		num_lbl.position = Vector2(5, 1)
+		num_lbl.size = Vector2(18, 14)
+		num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		num_lbl.add_theme_font_override("font", UIAssets.get_font("black"))
+		num_lbl.add_theme_font_size_override("font_size", 10)
+		num_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(num_lbl)
+
+		var icon_rect := TextureRect.new()
+		icon_rect.position = Vector2(17, 4)
+		icon_rect.size = Vector2(28, 28)
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon_rect.visible = false
+		panel.add_child(icon_rect)
+
+		var lbl := Label.new()
+		lbl.position = Vector2(0, 32)
+		lbl.size = Vector2(62, 15)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_override("font", UIAssets.get_font("bold"))
-		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.add_theme_font_override("font", UIAssets.get_font("extrabold"))
+		lbl.add_theme_font_size_override("font_size", 9)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel.add_child(lbl)
 
 		_build_hotbar_container.add_child(panel)
 		_build_slot_panels.append(panel)
+		_build_slot_num_labels.append(num_lbl)
+		_build_slot_icons.append(icon_rect)
 		_build_slot_labels.append(lbl)
 
-	# Compass HUD Indicator (positioned cleanly below Event HUD Panel)
-	_compass_label = Label.new()
-	_compass_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_compass_label.offset_left = -190
-	_compass_label.offset_right = 190
-	_compass_label.offset_top = 186
-	_compass_label.offset_bottom = 212
-	_compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_compass_label.add_theme_font_override("font", UIAssets.get_font("bold"))
-	_compass_label.add_theme_font_size_override("font_size", 13)
-	_compass_label.add_theme_color_override("font_color", Color(0.98, 0.86, 0.42))
-	_compass_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.65))
-	_compass_label.add_theme_constant_override("shadow_offset_y", 2)
-	_compass_label.visible = false
-	_compass_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_compass_label)
-
-	# Build Action Indicator Slot (C key)
-	_build_indicator_panel = PanelContainer.new()
-	_build_indicator_panel.custom_minimum_size = Vector2(84, 44)
+	# Integrated Right-Side Action Trigger Plate (x = 440, y = 13, 100x50)
+	_build_indicator_panel = Panel.new()
+	_build_indicator_panel.position = Vector2(440, 13)
+	_build_indicator_panel.size = Vector2(100, 50)
 	_build_indicator_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_hotbar_container.add_child(_build_indicator_panel)
+
+	var key_pill := PanelContainer.new()
+	key_pill.position = Vector2(26, 6)
+	key_pill.size = Vector2(48, 17)
+	key_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ksb := StyleBoxFlat.new()
+	ksb.bg_color = Color(0.16, 0.10, 0.04, 0.86)
+	ksb.set_corner_radius_all(2)
+	key_pill.add_theme_stylebox_override("panel", ksb)
+	_build_indicator_panel.add_child(key_pill)
+
+	_build_indicator_key_lbl = Label.new()
+	_build_indicator_key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_build_indicator_key_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_build_indicator_key_lbl.add_theme_font_override("font", UIAssets.get_font("black"))
+	_build_indicator_key_lbl.add_theme_font_size_override("font_size", 10)
+	_build_indicator_key_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	key_pill.add_child(_build_indicator_key_lbl)
 
 	_build_indicator_lbl = Label.new()
-	_build_indicator_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_build_indicator_lbl.position = Vector2(0, 26)
+	_build_indicator_lbl.size = Vector2(100, 20)
 	_build_indicator_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_build_indicator_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_build_indicator_lbl.add_theme_font_override("font", UIAssets.get_font("extrabold"))
-	_build_indicator_lbl.add_theme_font_size_override("font_size", 11)
+	_build_indicator_lbl.add_theme_font_override("font", UIAssets.get_font("black"))
+	_build_indicator_lbl.add_theme_font_size_override("font_size", 12)
 	_build_indicator_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_indicator_panel.add_child(_build_indicator_lbl)
 
-	_build_hotbar_container.add_child(_build_indicator_panel)
+	# Unified Riveted Compass Scanner Plate (264x25, cleanly below Event Banner / End Day Tab)
+	_compass_panel = Control.new()
+	_compass_panel.name = "CompassPlate"
+	_compass_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_compass_panel.offset_left = -132
+	_compass_panel.offset_right = 132
+	_compass_panel.offset_top = 185
+	_compass_panel.offset_bottom = 210
+	_compass_panel.custom_minimum_size = Vector2(264, 25)
+	_compass_panel.visible = false
+	_compass_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_compass_panel)
+
+	var comp_bg := UIAssets.create_texture_rect("res://UI/01_hud/hud_compass_bg.png")
+	comp_bg.position = Vector2.ZERO
+	comp_bg.size = Vector2(264, 25)
+	comp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_compass_panel.add_child(comp_bg)
+
+	var comp_dial := UIAssets.create_texture_rect("res://UI/01_hud/icon_compass_dial.png", true)
+	comp_dial.position = Vector2(20, 5)
+	comp_dial.size = Vector2(15, 15)
+	comp_dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_compass_panel.add_child(comp_dial)
+
+	_compass_label = Label.new()
+	_compass_label.position = Vector2(38, 1)
+	_compass_label.size = Vector2(210, 23)
+	_compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_compass_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_compass_label.add_theme_font_override("font", UIAssets.get_font("extrabold"))
+	_compass_label.add_theme_font_size_override("font_size", 11)
+	_compass_label.add_theme_color_override("font_color", Color(0.48, 0.94, 0.99))
+	_compass_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_compass_panel.add_child(_compass_label)
 
 
 func give_summit_flag() -> void:
@@ -2152,7 +2366,7 @@ func _select_hotbar_slot(slot_idx: int) -> void:
 
 
 func _update_compass_hud() -> void:
-	if not is_instance_valid(_compass_label):
+	if not is_instance_valid(_compass_panel) or not is_instance_valid(_compass_label):
 		return
 
 	# Always guide toward an active, unplanted Expedition Summit Peak
@@ -2164,7 +2378,7 @@ func _update_compass_hud() -> void:
 
 	var compass_owned := has_compass or ("critter_compass" in owned_machines)
 	if target_peak == null and not compass_owned:
-		_compass_label.visible = false
+		_compass_panel.visible = false
 		return
 
 	var target_node: Node3D = target_peak
@@ -2183,20 +2397,20 @@ func _update_compass_hud() -> void:
 				best_dist = d
 				target_node = mob
 
-	if not _compass_label.visible:
-		_compass_label.visible = true
+	if not _compass_panel.visible:
+		_compass_panel.visible = true
 	# Dynamically clear EventHUDPanel when an event banner is visible
 	var ev_visible := is_instance_valid(game_hud) and is_instance_valid(game_hud.event_panel) and game_hud.event_panel.visible
-	var compass_top := 118
+	var compass_top := 113
 	if ev_visible:
 		var panel_bottom := int(ceil(game_hud.event_panel.global_position.y + game_hud.event_panel.size.y))
-		compass_top = maxi(180, panel_bottom + 6) if panel_bottom > 120 else 192
-	if _compass_label.offset_top != compass_top:
-		_compass_label.offset_top = compass_top
-		_compass_label.offset_bottom = compass_top + 26
+		compass_top = maxi(184, panel_bottom + 7) if panel_bottom > 120 else 185
+	if _compass_panel.offset_top != compass_top:
+		_compass_panel.offset_top = compass_top
+		_compass_panel.offset_bottom = compass_top + 25
 	if target_node == null:
-		var idle_txt := "🧭 COMPASS: No active event mob"
-		var idle_col := Color(0.65, 0.72, 0.78)
+		var idle_txt := "SCANNER: No active mob"
+		var idle_col := Color(0.62, 0.70, 0.78)
 		if _last_compass_text != idle_txt:
 			_last_compass_text = idle_txt
 			_compass_label.text = idle_txt
@@ -2213,18 +2427,18 @@ func _update_compass_hud() -> void:
 	right.y = 0.0
 	var dot_f := fwd.normalized().dot(to_target.normalized()) if to_target.length_squared() > 0.001 and fwd.length_squared() > 0.001 else 1.0
 	var dot_r := right.normalized().dot(to_target.normalized()) if to_target.length_squared() > 0.001 and right.length_squared() > 0.001 else 0.0
-	var arrow := "⬆️"
+	var arrow := "↑ AHEAD"
 	if dot_f > 0.65:
-		arrow = "⬆️ AHEAD"
+		arrow = "↑ AHEAD"
 	elif dot_f < -0.65:
-		arrow = "⬇️ BEHIND"
+		arrow = "↓ BEHIND"
 	elif dot_r > 0.35:
-		arrow = "↗️ RIGHT" if dot_f > 0.0 else "↘️ BACK-R"
+		arrow = "↗ RIGHT" if dot_f > 0.0 else "↘ BACK-R"
 	elif dot_r < -0.35:
-		arrow = "↖️ LEFT" if dot_f > 0.0 else "↙️ BACK-L"
+		arrow = "↖ LEFT" if dot_f > 0.0 else "↙ BACK-L"
 
-	var next_c_txt := ("⛰️ PEAK: %dm  [%s]" if is_peak_target else "🧭 SCANNER: %dm  [%s]") % [int(round(best_dist)), arrow]
-	var next_c_col := Color(1.0, 0.88, 0.32) if is_peak_target else Color(0.45, 0.95, 1.0)
+	var next_c_txt := ("PEAK: %dm  |  %s" if is_peak_target else "SCANNER: %dm  |  %s") % [int(round(best_dist)), arrow]
+	var next_c_col := Color(0.98, 0.88, 0.42) if is_peak_target else Color(0.48, 0.94, 0.99)
 	if _last_compass_text != next_c_txt:
 		_last_compass_text = next_c_txt
 		_compass_label.text = next_c_txt
@@ -2341,6 +2555,23 @@ func _clear_wallhack_overrides() -> void:
 	_wallhack_overridden.clear()
 
 
+func _get_machine_icon_path(mid: String) -> String:
+	match mid:
+		"composter":
+			return "res://UI/01_hud/icon_mach_composter.png"
+		"metal_crusher":
+			return "res://UI/01_hud/icon_mach_crusher.png"
+		"plastic_burner":
+			return "res://UI/01_hud/icon_mach_burner.png"
+		"trap_hostile":
+			return "res://UI/01_hud/icon_mach_trap_hostile.png"
+		"trap_peaceful":
+			return "res://UI/01_hud/icon_mach_trap_peaceful.png"
+		"summit_flag":
+			return "res://UI/01_hud/icon_mach_flag.png"
+	return "res://UI/01_hud/icon_mach_crusher.png"
+
+
 func _update_machine_hotbar() -> void:
 	if not is_instance_valid(_build_hotbar_container):
 		return
@@ -2350,61 +2581,98 @@ func _update_machine_hotbar() -> void:
 		if i >= _build_slot_panels.size() or i >= _build_slot_labels.size():
 			continue
 
-		var panel = _build_slot_panels[i]
-		var lbl = _build_slot_labels[i]
-		var is_sel = (i == selected_hotbar_slot)
+		var panel: Panel = _build_slot_panels[i]
+		var num_lbl: Label = _build_slot_num_labels[i]
+		var icon_rect: TextureRect = _build_slot_icons[i]
+		var lbl: Label = _build_slot_labels[i]
+		var is_sel := (i == selected_hotbar_slot)
 
 		var style := StyleBoxFlat.new()
-		style.set_border_width_all(0)
-		style.set_corner_radius_all(7)
-		style.shadow_color = Color(0.0, 0.0, 0.0, 0.30)
-		style.shadow_size = 4
-		style.shadow_offset = Vector2(0, 2)
+		style.set_corner_radius_all(2)
 
 		if i < items.size():
-			var m = items[i]
-			lbl.text = "%d %s\n%s" % [i + 1, m.icon, m.get("short_name", m.name)]
+			var m: Dictionary = items[i]
+			var short_txt := str(m.get("short_name", m.name)).to_upper()
+			num_lbl.text = "%d" % (i + 1)
+			num_lbl.position = Vector2(4, 1)
+			num_lbl.size = Vector2(16, 13)
+			num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+			num_lbl.add_theme_font_size_override("font_size", 9)
+
+			icon_rect.texture = UIAssets.get_tex(_get_machine_icon_path(str(m.id)))
+			icon_rect.visible = (icon_rect.texture != null)
+			lbl.text = short_txt
+			lbl.visible = true
+
 			if is_sel:
-				style.bg_color = Color(0.32, 0.23, 0.10, 0.95)
+				style.bg_color = Color(0.24, 0.165, 0.07, 0.96)
+				style.set_border_width_all(1)
 				style.border_width_bottom = 3
-				style.border_color = Color(0.98, 0.78, 0.26, 1.0)
-				lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.60))
+				style.border_color = Color(0.95, 0.70, 0.19, 1.0)
+				num_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.49))
+				lbl.add_theme_color_override("font_color", Color(1.0, 0.95, 0.76))
 			else:
-				style.bg_color = Color(0.11, 0.13, 0.16, 0.86)
-				lbl.add_theme_color_override("font_color", Color(0.88, 0.90, 0.94))
+				style.bg_color = Color(0.067, 0.082, 0.102, 0.95)
+				style.set_border_width_all(1)
+				style.border_color = Color(0.17, 0.20, 0.24, 1.0)
+				num_lbl.add_theme_color_override("font_color", Color(0.60, 0.65, 0.71))
+				lbl.add_theme_color_override("font_color", Color(0.80, 0.83, 0.87))
 		else:
-			lbl.text = "%d" % (i + 1)
-			style.bg_color = Color(0.14, 0.16, 0.20, 0.82) if is_sel else Color(0.08, 0.09, 0.12, 0.68)
+			icon_rect.texture = null
+			icon_rect.visible = false
+			lbl.text = ""
+			lbl.visible = false
+
+			num_lbl.text = "%d" % (i + 1)
+			num_lbl.position = Vector2(0, 0)
+			num_lbl.size = Vector2(62, 50)
+			num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			num_lbl.add_theme_font_size_override("font_size", 12)
+
+			style.bg_color = Color(0.08, 0.095, 0.115, 0.92) if is_sel else Color(0.043, 0.051, 0.063, 0.92)
+			style.set_border_width_all(1)
 			if is_sel:
 				style.border_width_bottom = 3
-				style.border_color = Color(0.85, 0.72, 0.38, 0.75)
-			lbl.add_theme_color_override("font_color", Color(0.68, 0.70, 0.74) if is_sel else Color(0.45, 0.48, 0.54))
+				style.border_color = Color(0.85, 0.66, 0.24, 0.85)
+				num_lbl.add_theme_color_override("font_color", Color(0.76, 0.80, 0.86))
+			else:
+				style.border_color = Color(0.13, 0.16, 0.19, 1.0)
+				num_lbl.add_theme_color_override("font_color", Color(0.28, 0.31, 0.36))
 
 		panel.add_theme_stylebox_override("panel", style)
 
-	# Update Build indicator slot
+	# Update integrated right-side Action Trigger Plate (matching Streak Counter brass plate!)
 	if is_instance_valid(_build_indicator_panel) and is_instance_valid(_build_indicator_lbl):
 		var style := StyleBoxFlat.new()
-		style.set_border_width_all(0)
-		style.set_corner_radius_all(7)
-		style.shadow_color = Color(0.0, 0.0, 0.0, 0.30)
-		style.shadow_size = 4
-		style.shadow_offset = Vector2(0, 2)
+		style.set_corner_radius_all(2)
+		style.set_border_width_all(2)
 
 		if is_building:
-			_build_indicator_lbl.text = "🔨 Place"
-			_build_indicator_lbl.add_theme_color_override("font_color", Color(0.38, 1.0, 0.56))
-			style.bg_color = Color(0.10, 0.26, 0.14, 0.94)
-			style.border_width_bottom = 3
-			style.border_color = Color(0.32, 0.92, 0.50, 1.0)
+			if is_instance_valid(_build_indicator_key_lbl):
+				_build_indicator_key_lbl.text = "[LMB]"
+				_build_indicator_key_lbl.add_theme_color_override("font_color", Color(0.62, 1.0, 0.74))
+			_build_indicator_lbl.text = "PLACE"
+			_build_indicator_lbl.add_theme_color_override("font_color", Color(0.07, 0.16, 0.09))
+			style.bg_color = Color(0.24, 0.78, 0.42, 1.0)
+			style.border_color = Color(0.10, 0.40, 0.20, 1.0)
 		elif selected_hotbar_slot < items.size():
-			_build_indicator_lbl.text = "[C] Build"
-			_build_indicator_lbl.add_theme_color_override("font_color", Color(1.0, 0.93, 0.72))
-			style.bg_color = Color(0.34, 0.22, 0.09, 0.92)
+			if is_instance_valid(_build_indicator_key_lbl):
+				_build_indicator_key_lbl.text = "[C]"
+				_build_indicator_key_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.49))
+			_build_indicator_lbl.text = "BUILD"
+			_build_indicator_lbl.add_theme_color_override("font_color", Color(0.13, 0.08, 0.03))
+			style.bg_color = Color(0.86, 0.56, 0.11, 1.0)
+			style.border_color = Color(0.46, 0.26, 0.04, 1.0)
 		else:
-			_build_indicator_lbl.text = "[M] Shop"
-			_build_indicator_lbl.add_theme_color_override("font_color", Color(0.82, 0.84, 0.88))
-			style.bg_color = Color(0.11, 0.13, 0.16, 0.84)
+			if is_instance_valid(_build_indicator_key_lbl):
+				_build_indicator_key_lbl.text = "[M]"
+				_build_indicator_key_lbl.add_theme_color_override("font_color", Color(0.95, 0.74, 0.30))
+			_build_indicator_lbl.text = "SHOP"
+			_build_indicator_lbl.add_theme_color_override("font_color", Color(0.85, 0.89, 0.94))
+			style.bg_color = Color(0.16, 0.19, 0.23, 0.98)
+			style.border_color = Color(0.32, 0.37, 0.43, 1.0)
 
 		_build_indicator_panel.add_theme_stylebox_override("panel", style)
 

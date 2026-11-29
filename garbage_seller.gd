@@ -312,48 +312,70 @@ func _build_ranger_kiosk_station(
 			_add_kiosk_box(station, "SideRailTop", Vector3(0.08, 0.08, 1.85), Vector3(side_x, 0.86, 0.18), mat_dark_wood, Vector3.ZERO, false, false)
 			_add_kiosk_box(station, "SideRailMid", Vector3(0.06, 0.06, 1.85), Vector3(side_x, 0.48, 0.18), mat_plank, Vector3.ZERO, false, false)
 
-		# Wide centered timber staircase with side stringers descending cleanly into the downhill grass
-		var n_steps := clampi(int(ceil(front_drop / 0.28)), 3, 6)
-		var step_depth := 0.32
+		# Wide centered timber staircase marching step-by-step until it intersects the real hillside!
+		var step_depth := 0.28
+		var step_drop := 0.34
 		var step_w := 1.92
 		var step_x := 0.0
-		var step_h := front_drop / float(n_steps) if front_drop > 0.1 else 0.24
-		for s in range(n_steps):
-			var top_y := -float(s + 1) * step_h
-			var sz_pos := 1.32 + float(s) * step_depth + step_depth * 0.5
-			var block_h := maxf(0.32, (front_drop - float(s) * step_h) + 0.65)
+		var deck_front_z := 1.37
+		var n_steps := 0
+		var max_steps := 12
+		var last_local_gy := -front_drop
+		for s in range(max_steps):
+			var top_y := -float(s + 1) * step_drop
+			var sz_pos := deck_front_z + float(s) * step_depth + step_depth * 0.5
+			var probe_wp := target_root.to_global(Vector3(step_x, 0.0, sz_pos + step_depth * 0.5))
+			var gy := CritterSpriteHelper.get_terrain_height(self, probe_wp)
+			var local_gy := (gy - target_root.global_position.y) if not is_nan(gy) else -front_drop
+			last_local_gy = local_gy
+			var block_h := maxf(0.35, (top_y - local_gy) + 0.85)
 			_add_kiosk_box(
 				station, "StepTread_%d" % s,
-				Vector3(step_w, 0.07, step_depth + 0.05),
+				Vector3(step_w, 0.07, step_depth + 0.06),
 				Vector3(step_x, top_y - 0.035, sz_pos),
 				mat_plank, Vector3.ZERO, false, false
 			)
 			_add_kiosk_box(
 				station, "StepRiser_%d" % s,
-				Vector3(step_w - 0.10, block_h, step_depth - 0.03),
+				Vector3(step_w - 0.10, block_h, step_depth - 0.02),
 				Vector3(step_x, top_y - 0.07 - block_h * 0.5, sz_pos),
 				mat_stone, Vector3.ZERO, false, false
 			)
+			n_steps = s + 1
+			if top_y <= local_gy + 0.05:
+				break
+
 		# Sturdy diagonal timber stair stringers flanking both sides of the staircase
-		var total_run := float(n_steps) * step_depth + 0.16
-		var total_rise := maxf(0.20, front_drop)
-		var ramp_len := sqrt(total_run * total_run + total_rise * total_rise)
-		var ramp_pitch := rad_to_deg(atan2(total_rise, total_run))
+		var vis_run := float(n_steps) * step_depth
+		var vis_rise := float(n_steps) * step_drop
+		var ramp_pitch_rad := atan2(step_drop, step_depth)
+		var ramp_pitch := rad_to_deg(ramp_pitch_rad)
+		var vis_len := sqrt(vis_run * vis_run + vis_rise * vis_rise)
 		for str_x in [step_x - step_w * 0.5 - 0.04, step_x + step_w * 0.5 + 0.04]:
 			_add_kiosk_box(
 				station, "StairStringer",
-				Vector3(0.09, 0.22, ramp_len + 0.12),
-				Vector3(str_x, -total_rise * 0.5 - 0.08, 1.30 + total_run * 0.5),
+				Vector3(0.09, 0.24, vis_len + 0.25),
+				Vector3(str_x, -vis_rise * 0.5 - 0.10, deck_front_z + vis_run * 0.5),
 				mat_dark_wood, Vector3(ramp_pitch, 0.0, 0.0), false, true
 			)
-		# Invisible smooth walkable ramp collider across the stairs (zero-jump climb!)
+
+		# Continuous zero-lip invisible walkable ramp flush with DeckRim (z=1.37, y=-0.01) at top
+		# and extending 1.2m UNDERGROUND past the bottom step -> 0.00m lip at BOTH top & bottom (ZERO JUMP!).
+		var ramp_extra := 1.20
+		var total_len := vis_len + ramp_extra
+		var top_start := Vector3(step_x, -0.01, deck_front_z)
+		var dir_down := Vector3(0.0, -sin(ramp_pitch_rad), cos(ramp_pitch_rad))
+		var normal_up := Vector3(0.0, cos(ramp_pitch_rad), sin(ramp_pitch_rad))
+		var ramp_thick := 0.24
+		var ramp_center := top_start + dir_down * (total_len * 0.5) - normal_up * (ramp_thick * 0.5)
+
 		var ramp_body := StaticBody3D.new()
 		ramp_body.name = "StairWalkRamp"
-		ramp_body.position = Vector3(step_x, -total_rise * 0.5 - 0.06, 1.30 + total_run * 0.5)
+		ramp_body.position = ramp_center
 		ramp_body.rotation_degrees = Vector3(ramp_pitch, 0.0, 0.0)
 		var ramp_col := CollisionShape3D.new()
 		var ramp_box := BoxShape3D.new()
-		ramp_box.size = Vector3(step_w + 0.08, 0.14, ramp_len)
+		ramp_box.size = Vector3(step_w + 0.16, ramp_thick, total_len)
 		ramp_col.shape = ramp_box
 		ramp_body.add_child(ramp_col)
 		station.add_child(ramp_body)

@@ -21,8 +21,8 @@ var quota_progress_bar: TextureProgressBar = null
 var time_label: Label = null
 var time_sub_label: Label = null
 var end_day_btn: Button = null
-var _end_day_sb_normal: StyleBoxFlat = null
-var _end_day_sb_hover: StyleBoxFlat = null
+var _end_day_sb_normal: StyleBoxTexture = null
+var _end_day_sb_hover: StyleBoxTexture = null
 var streak_counter: Control = null
 var mult_label: Label = null
 var inventory_panel: Control = null
@@ -161,20 +161,32 @@ func _process(delta: float) -> void:
 		if state != _last_end_day_state:
 			_last_end_day_state = state
 			if event_locked:
-				end_day_btn.text = "🔒 Finish Event First"
-				end_day_btn.add_theme_color_override("font_color", Color(0.95, 0.45, 0.35))
-				if _end_day_sb_normal:
-					_end_day_sb_normal.bg_color = Color(0.18, 0.09, 0.09, 0.88)
+				end_day_btn.text = "LOCKED  •  FINISH EVENT"
+				end_day_btn.add_theme_color_override("font_color", Color(0.95, 0.48, 0.38))
+				var tex_n := UIAssets.get_tex("res://UI/01_hud/hud_end_day_bg.png")
+				if _end_day_sb_normal and tex_n:
+					_end_day_sb_normal.texture = tex_n
+					_end_day_sb_normal.modulate_color = Color(1.0, 0.72, 0.72, 1.0)
+				if _end_day_sb_hover and tex_n:
+					_end_day_sb_hover.texture = tex_n
 			elif quota_passed:
-				end_day_btn.text = "✓  Hold [N] End Day"
+				end_day_btn.text = "✓  [N]  END DAY"
 				end_day_btn.add_theme_color_override("font_color", COL_GREEN)
-				if _end_day_sb_normal:
-					_end_day_sb_normal.bg_color = Color(0.09, 0.17, 0.12, 0.90)
+				var tex_m := UIAssets.get_tex("res://UI/01_hud/hud_end_day_met_bg.png")
+				if _end_day_sb_normal and tex_m:
+					_end_day_sb_normal.texture = tex_m
+					_end_day_sb_normal.modulate_color = Color.WHITE
+				if _end_day_sb_hover and tex_m:
+					_end_day_sb_hover.texture = tex_m
 			else:
-				end_day_btn.text = "Hold [N] End Day"
-				end_day_btn.add_theme_color_override("font_color", COL_AMBER)
-				if _end_day_sb_normal:
-					_end_day_sb_normal.bg_color = Color(0.09, 0.11, 0.14, 0.86)
+				end_day_btn.text = "[N]   HOLD END DAY"
+				end_day_btn.add_theme_color_override("font_color", Color(0.92, 0.72, 0.30, 1.0))
+				var tex_n := UIAssets.get_tex("res://UI/01_hud/hud_end_day_bg.png")
+				if _end_day_sb_normal and tex_n:
+					_end_day_sb_normal.texture = tex_n
+					_end_day_sb_normal.modulate_color = Color.WHITE
+				if _end_day_sb_hover and tex_n:
+					_end_day_sb_hover.texture = tex_n
 
 
 func _build_hud_layout() -> void:
@@ -196,8 +208,8 @@ func _build_hud_layout() -> void:
 	event_row.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	event_row.offset_left = 0
 	event_row.offset_right = 0
-	event_row.offset_top = 120
-	event_row.offset_bottom = 120
+	event_row.offset_top = 113
+	event_row.offset_bottom = 113
 	event_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	event_panel = _create_event_panel()
 	event_row.add_child(event_panel)
@@ -325,34 +337,34 @@ func _create_time_banner() -> Control:
 
 func _create_end_day_button() -> Button:
 	var btn := Button.new()
-	btn.text = "Hold [N] End Day"
+	btn.text = "[N]   HOLD END DAY"
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.add_theme_font_override("font", UIAssets.get_font("bold"))
-	btn.add_theme_font_size_override("font_size", 11)
-	btn.add_theme_color_override("font_color", COL_AMBER)
+	btn.add_theme_font_override("font", UIAssets.get_font("extrabold"))
+	btn.add_theme_font_size_override("font_size", 10)
+	btn.add_theme_color_override("font_color", Color(0.92, 0.72, 0.30, 1.0))
 	btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	btn.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	btn.offset_left = -94
 	btn.offset_right = 94
-	btn.offset_top = 86
-	btn.offset_bottom = 110
-	btn.custom_minimum_size = Vector2(188, 24)
-	btn.size = Vector2(188, 24)
+	btn.offset_top = 78
+	btn.offset_bottom = 105
+	btn.custom_minimum_size = Vector2(188, 27)
+	btn.size = Vector2(188, 27)
 
-	_end_day_sb_normal = StyleBoxFlat.new()
-	_end_day_sb_normal.bg_color = Color(0.09, 0.11, 0.14, 0.86)
-	_end_day_sb_normal.set_border_width_all(0)
-	_end_day_sb_normal.set_corner_radius_all(6)
-	_end_day_sb_normal.shadow_color = Color(0.0, 0.0, 0.0, 0.32)
-	_end_day_sb_normal.shadow_size = 5
-	_end_day_sb_normal.shadow_offset = Vector2(0, 2)
+	_end_day_sb_normal = StyleBoxTexture.new()
+	_end_day_sb_normal.texture = UIAssets.get_tex("res://UI/01_hud/hud_end_day_bg.png")
+	_end_day_sb_normal.content_margin_left = 18
+	_end_day_sb_normal.content_margin_right = 18
+	_end_day_sb_normal.content_margin_top = 2
+	_end_day_sb_normal.content_margin_bottom = 3
 	btn.add_theme_stylebox_override("normal", _end_day_sb_normal)
 
-	_end_day_sb_hover = _end_day_sb_normal.duplicate()
-	_end_day_sb_hover.bg_color = Color(0.16, 0.19, 0.24, 0.96)
+	_end_day_sb_hover = _end_day_sb_normal.duplicate() as StyleBoxTexture
+	_end_day_sb_hover.modulate_color = Color(1.14, 1.12, 1.08, 1.0)
 	btn.add_theme_stylebox_override("hover", _end_day_sb_hover)
 	btn.add_theme_stylebox_override("pressed", _end_day_sb_hover)
+	btn.add_theme_stylebox_override("disabled", _end_day_sb_normal)
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 	btn.pressed.connect(_on_end_day_btn_pressed)
@@ -465,37 +477,46 @@ func _create_perks_panel() -> Control:
 
 
 # ===========================================================================
-# 6. Bottom-Center: Subtle Keybind Strip (clear of Machine Hotbar)
+# 6. Bottom-Center: Machined Keybind Footer Rail (560x22 flush under Machine Dock, NO [Q])
 # ===========================================================================
 
 func _create_keybind_hint_bar() -> Control:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	panel.offset_left = -260
-	panel.offset_right = 260
-	panel.offset_top = -28
-	panel.offset_bottom = -6
+	panel.offset_left = -280
+	panel.offset_right = 280
+	panel.offset_top = -42
+	panel.offset_bottom = -20
+	panel.custom_minimum_size = Vector2(560, 22)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.08, 0.11, 0.56)
-	sb.set_border_width_all(0)
-	sb.set_corner_radius_all(6)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
+	sb.bg_color = Color(0.08, 0.094, 0.118, 0.90)
+	sb.border_color = Color(0.21, 0.24, 0.28, 1.0)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 2
 	panel.add_theme_stylebox_override("panel", sb)
 
-	var lbl := UIAssets.create_label(
-		"[B] Shop    [M] Mesin    [Q] Kontrak    [G] Lempar    [ESC] Pause",
-		11, Color(0.90, 0.88, 0.82, 0.88), "semibold",
-		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER
-	)
-	panel.add_child(lbl)
+	var rtl := RichTextLabel.new()
+	rtl.bbcode_enabled = true
+	rtl.scroll_active = false
+	rtl.fit_content = false
+	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rtl.add_theme_font_override("normal_font", UIAssets.get_font("bold"))
+	rtl.add_theme_font_override("bold_font", UIAssets.get_font("black"))
+	rtl.add_theme_font_size_override("normal_font_size", 10)
+	rtl.add_theme_font_size_override("bold_font_size", 10)
+	rtl.text = "[center][color=#F4B233][b][B][/b][/color] [color=#C9D2DC]Shop[/color]       [color=#F4B233][b][M][/b][/color] [color=#C9D2DC]Mesin[/color]       [color=#F4B233][b][G][/b][/color] [color=#C9D2DC]Lempar[/color]       [color=#F4B233][b][ESC][/b][/color] [color=#C9D2DC]Pause[/color][/center]"
+	panel.add_child(rtl)
 	return panel
 
 
 # ===========================================================================
-# Event HUD Panel & EventSystem Integration (100% Preserved + Matte Style)
+# Event HUD Panel & EventSystem Integration (Unified Riveted Steel + Crimson Hazard Cap)
 # ===========================================================================
 
 func _create_event_panel() -> PanelContainer:
@@ -503,23 +524,20 @@ func _create_event_panel() -> PanelContainer:
 	event_panel.name = "EventHUDPanel"
 	event_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	event_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	event_panel.custom_minimum_size = Vector2(408, 54)
+	event_panel.custom_minimum_size = Vector2(420, 66)
 	event_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	event_panel.visible = false
 
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.11, 0.14, 0.90)
-	sb.set_border_width_all(0)
-	sb.border_width_left = 4
-	sb.border_color = Color(0.92, 0.36, 0.24, 1.0)
-	sb.set_corner_radius_all(6)
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.38)
-	sb.shadow_size = 8
-	sb.shadow_offset = Vector2(0, 3)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
-	sb.content_margin_top = 7
-	sb.content_margin_bottom = 8
+	var sb := StyleBoxTexture.new()
+	sb.texture = UIAssets.get_tex("res://UI/01_hud/hud_event_banner_bg.png")
+	sb.texture_margin_left = 22
+	sb.texture_margin_right = 16
+	sb.texture_margin_top = 8
+	sb.texture_margin_bottom = 8
+	sb.content_margin_left = 28
+	sb.content_margin_right = 20
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 9
 	event_panel.add_theme_stylebox_override("panel", sb)
 
 	var vbox := VBoxContainer.new()
@@ -528,31 +546,33 @@ func _create_event_panel() -> PanelContainer:
 	event_panel.add_child(vbox)
 
 	event_title_label = UIAssets.create_label(
-		"EVENT TITLE", 12, UIAssets.COL_GOLD, "black",
-		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, 0.45
+		"EVENT TITLE", 12, Color(0.97, 0.76, 0.27), "black",
+		HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER, 0.45
 	)
 	vbox.add_child(event_title_label)
 
 	event_sub_label = UIAssets.create_label(
-		"Objective status...", 11, COL_TEXT_LIGHT, "semibold",
-		HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER
+		"Objective status...", 11, Color(0.82, 0.85, 0.89), "semibold",
+		HORIZONTAL_ALIGNMENT_LEFT, VERTICAL_ALIGNMENT_CENTER
 	)
 	vbox.add_child(event_sub_label)
 
 	event_hp_bar = ProgressBar.new()
-	event_hp_bar.custom_minimum_size = Vector2(376, 9)
+	event_hp_bar.custom_minimum_size = Vector2(364, 10)
 	event_hp_bar.min_value = 0.0
 	event_hp_bar.max_value = 100.0
 	event_hp_bar.value = 100.0
 	event_hp_bar.show_percentage = false
 	event_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb_bg := StyleBoxFlat.new()
-	sb_bg.bg_color = Color(0.14, 0.16, 0.20, 0.90)
-	sb_bg.set_corner_radius_all(3)
+	sb_bg.bg_color = Color(0.06, 0.075, 0.095, 0.96)
+	sb_bg.border_color = Color(0.43, 0.16, 0.125, 1.0)
+	sb_bg.set_border_width_all(1)
+	sb_bg.set_corner_radius_all(1)
 	event_hp_bar.add_theme_stylebox_override("background", sb_bg)
 	var sb_fill := StyleBoxFlat.new()
-	sb_fill.bg_color = Color(0.90, 0.28, 0.20, 1.0)
-	sb_fill.set_corner_radius_all(3)
+	sb_fill.bg_color = Color(0.89, 0.30, 0.20, 1.0)
+	sb_fill.set_corner_radius_all(1)
 	event_hp_bar.add_theme_stylebox_override("fill", sb_fill)
 	vbox.add_child(event_hp_bar)
 
@@ -804,10 +824,10 @@ func _refresh_inventory_from_player(player: Node) -> void:
 				slot_widget.set_item(InventorySlotWidget.ItemType.ORGANIC, "COMPOST")
 			elif id_str.contains("can") or id_str.contains("metal") or id_str.contains("kaleng") or id_str.contains("tin"):
 				slot_widget.set_item(InventorySlotWidget.ItemType.METAL, "METAL")
-			elif id_str.contains("bottle") or id_str.contains("glass") or id_str.contains("botol"):
-				slot_widget.set_item(InventorySlotWidget.ItemType.GLASS, "GLASS")
 			elif id_str.contains("plastic") or id_str.contains("plastik"):
 				slot_widget.set_item(InventorySlotWidget.ItemType.PLASTIC, "PLASTIC")
+			elif id_str.contains("bottle") or id_str.contains("glass") or id_str.contains("botol"):
+				slot_widget.set_item(InventorySlotWidget.ItemType.GLASS, "GLASS")
 			elif id_str.contains("banana") or id_str.contains("pisang") or id_str.contains("organic") or id_str.contains("organik") or id_str.contains("apple") or id_str.contains("food"):
 				slot_widget.set_item(InventorySlotWidget.ItemType.ORGANIC, "ORGANIC")
 			else:
@@ -858,7 +878,7 @@ class OdometerWidget extends Control:
 			_digit_labels[i].add_theme_color_override("font_color", col)
 
 
-## Bottom-Left Inventory Slot (#1 - #4) snapped cleanly inside hud_pack_caddy_bg.png cutout (57 x 85)
+## Bottom-Left Inventory Slot (#1 - #4) snapped cleanly inside clean hud_pack_caddy_bg.png cutout (57 x 85)
 class InventorySlotWidget extends Control:
 	enum ItemType { EMPTY, METAL, GLASS, PLASTIC, ORGANIC, OTHER }
 
@@ -867,8 +887,9 @@ class InventorySlotWidget extends Control:
 	var item_name: String = "EMPTY"
 
 	var _fill_panel: Panel = null
-	var _icon_label: Label = null
+	var _icon_rect: TextureRect = null
 	var _item_label: Label = null
+	var _num_label: Label = null
 
 	func _ready() -> void:
 		custom_minimum_size = Vector2(57, 85)
@@ -881,72 +902,87 @@ class InventorySlotWidget extends Control:
 		_fill_panel.visible = false
 		add_child(_fill_panel)
 
-		_icon_label = Label.new()
-		_icon_label.text = ""
-		_icon_label.position = Vector2(0, 16)
-		_icon_label.size = Vector2(57, 44)
-		_icon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_icon_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_icon_label.add_theme_font_size_override("font_size", 24)
-		_icon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(_icon_label)
+		# Custom ink-illustrated trash icon (replaces OS emojis!)
+		_icon_rect = TextureRect.new()
+		_icon_rect.position = Vector2(7, 19)
+		_icon_rect.size = Vector2(43, 43)
+		_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_icon_rect.visible = false
+		add_child(_icon_rect)
 
 		_item_label = UIAssets.create_label(
-			"EMPTY", 8, Color(0.42, 0.46, 0.52, 0.85), "bold",
+			"EMPTY", 8, Color(0.36, 0.40, 0.45, 0.95), "extrabold",
 			HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER
 		)
 		_item_label.position = Vector2(0, 65)
 		_item_label.size = Vector2(57, 16)
 		add_child(_item_label)
 
+		# Single clean corner index (#1 - #4) — ZERO double numbers now that hud_pack_caddy_bg.png is clean!
+		_num_label = UIAssets.create_label(
+			"#%d" % slot_number, 10, Color(0.49, 0.53, 0.59, 0.95), "extrabold",
+			HORIZONTAL_ALIGNMENT_RIGHT, VERTICAL_ALIGNMENT_TOP
+		)
+		_num_label.position = Vector2(26, 3)
+		_num_label.size = Vector2(26, 14)
+		add_child(_num_label)
+
 	func set_item(type: ItemType, label_text: String) -> void:
 		item_type = type
 		item_name = label_text
-		var tint := Color(0.26, 0.21, 0.12, 0.92)
-		var accent := Color(0.96, 0.68, 0.20, 1.0)
-		var icon_txt := "📦"
+		var tint := Color(0.21, 0.15, 0.07, 0.96)
+		var accent := Color(0.97, 0.71, 0.22, 1.0)
+		var icon_path := "res://UI/01_hud/icon_trash_metal.png"
 		match type:
 			ItemType.METAL:
-				tint = Color(0.24, 0.18, 0.10, 0.92)
-				accent = Color(0.98, 0.72, 0.24)
-				icon_txt = "🥫"
+				tint = Color(0.21, 0.15, 0.07, 0.96)
+				accent = Color(0.97, 0.71, 0.22)
+				icon_path = "res://UI/01_hud/icon_trash_metal.png"
 			ItemType.GLASS:
-				tint = Color(0.11, 0.22, 0.15, 0.92)
-				accent = Color(0.42, 0.92, 0.56)
-				icon_txt = "🍾"
+				tint = Color(0.09, 0.19, 0.13, 0.96)
+				accent = Color(0.35, 0.91, 0.52)
+				icon_path = "res://UI/01_hud/icon_trash_glass.png"
 			ItemType.PLASTIC:
-				tint = Color(0.11, 0.19, 0.26, 0.92)
-				accent = Color(0.50, 0.80, 0.98)
-				icon_txt = "🧴"
+				tint = Color(0.08, 0.17, 0.24, 0.96)
+				accent = Color(0.41, 0.79, 1.00)
+				icon_path = "res://UI/01_hud/icon_trash_plastic.png"
 			ItemType.ORGANIC:
-				tint = Color(0.14, 0.24, 0.12, 0.92)
+				tint = Color(0.11, 0.21, 0.11, 0.96)
 				accent = Color(0.56, 0.92, 0.36)
-				icon_txt = "🌱" if label_text == "COMPOST" else "🍌"
+				icon_path = "res://UI/01_hud/icon_trash_organic.png"
 		if is_instance_valid(_fill_panel):
 			var sb := StyleBoxFlat.new()
 			sb.bg_color = tint
 			sb.set_border_width_all(0)
 			sb.border_width_bottom = 3
 			sb.border_color = accent
-			sb.set_corner_radius_all(3)
+			sb.set_corner_radius_all(2)
 			_fill_panel.add_theme_stylebox_override("panel", sb)
 			_fill_panel.visible = true
-		if is_instance_valid(_icon_label):
-			_icon_label.text = icon_txt
+		if is_instance_valid(_icon_rect):
+			_icon_rect.texture = UIAssets.get_tex(icon_path)
+			_icon_rect.visible = (_icon_rect.texture != null)
 		if is_instance_valid(_item_label):
 			_item_label.text = label_text
 			_item_label.add_theme_color_override("font_color", accent)
+		if is_instance_valid(_num_label):
+			_num_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0, 0.92))
 
 	func set_empty() -> void:
 		item_type = ItemType.EMPTY
 		item_name = "EMPTY"
 		if is_instance_valid(_fill_panel):
 			_fill_panel.visible = false
-		if is_instance_valid(_icon_label):
-			_icon_label.text = ""
+		if is_instance_valid(_icon_rect):
+			_icon_rect.texture = null
+			_icon_rect.visible = false
 		if is_instance_valid(_item_label):
 			_item_label.text = "EMPTY"
-			_item_label.add_theme_color_override("font_color", Color(0.42, 0.46, 0.52, 0.85))
+			_item_label.add_theme_color_override("font_color", Color(0.36, 0.40, 0.45, 0.95))
+		if is_instance_valid(_num_label):
+			_num_label.add_theme_color_override("font_color", Color(0.49, 0.53, 0.59, 0.95))
 
 
 ## Bottom-Right Active Gear / Perk Slot snapped cleanly inside hud_equipped_rail_bg.png cutout (49 x 85)

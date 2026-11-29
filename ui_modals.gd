@@ -371,7 +371,7 @@ class HowToPlayOverlay extends CanvasLayer:
 			["KLIK KIRI",  "Tahan untuk capit & masukkan sampah ke tas"],
 			["RMB / [G]",  "Equip sampah granat [G] & lempar (Klik Kanan)"],
 			["E / C / M",  "[E] Interact, [1-6]+[C] Build, [M] Beli Mesin"],
-			["B / Q / N",  "[B] Mod Shop, [Q] Kontrak, tahan [N] End Day"],
+			["B / M / N",  "[B] Mod Shop, [M] Mesin, tahan [N] End Day"],
 		]
 		for i in range(controls.size()):
 			var row_y: float = 72.0 + float(i) * 54.0
