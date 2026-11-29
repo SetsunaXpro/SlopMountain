@@ -530,6 +530,8 @@ func _on_buy_pressed(perk: Dictionary, card_index: int) -> void:
 			hud.equip_perk(slot_idx, str(perk.get("id", "")))
 
 	emit_signal("item_purchased", str(perk.get("id", "")))
+	if _player != null and _player.has_method("_show_feedback"):
+		_player._show_feedback("%s Equipped!" % str(perk.get("name", "Mod")), str(perk.get("id", "")))
 	_refresh_header()
 	_rebuild_cards()
 	_set_mossy_text("Mossy: \"Pilihan bagus! Mod %s terpasang!\"" % str(perk.get("name", "")))

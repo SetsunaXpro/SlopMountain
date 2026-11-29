@@ -587,9 +587,9 @@ func _on_buy_machine_pressed(machine: Dictionary) -> void:
 
 	if _player.has_method("_show_feedback"):
 		if mid == "critter_compass":
-			_player._show_feedback("🧭 %s Equipped! Event targets will now be tracked!" % machine.get("name", "Compass"))
+			_player._show_feedback("%s Equipped! Event targets will now be tracked!" % machine.get("name", "Compass"), mid)
 		else:
-			_player._show_feedback("⚙️ %s Purchased! Press [1-5] to select, [C] to build!" % machine.get("name", "Machine"))
+			_player._show_feedback("%s Purchased! Press [1-5] to select, [C] to build!" % machine.get("name", "Machine"), mid)
 
 	machine_purchased.emit(mid)
 	_refresh_header()

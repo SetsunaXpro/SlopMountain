@@ -256,6 +256,8 @@ var _hud_equipped_label: Label = null
 var _hud_prompt_label: Label = null
 var _last_prompt_text: String = ""
 var _last_prompt_col: Color = Color(-1, -1, -1)
+var _hud_toast_panel: PanelContainer = null
+var _hud_toast_icon: TextureRect = null
 var _hud_toast_label: Label = null
 var _hud_toast_tween: Tween = null
 var _action_bar: ProgressBar = null
@@ -1304,22 +1306,57 @@ func _setup_hud() -> void:
 	_hud_prompt_label.visible = false
 	prompt_center.add_child(_hud_prompt_label)
 
-	# 4. Toast notification for collected / hauled items
+	# 4. Riveted Ranger Steel Toast Banner with optional pixel-art card/machine/mod icon
+	var toast_center := CenterContainer.new()
+	toast_center.set_anchors_preset(Control.PRESET_CENTER)
+	toast_center.offset_left = -360
+	toast_center.offset_right = 360
+	toast_center.offset_top = -78
+	toast_center.offset_bottom = -38
+	toast_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(toast_center)
+
+	_hud_toast_panel = PanelContainer.new()
+	_hud_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_toast_panel.modulate.a = 0.0
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color(0.08, 0.098, 0.125, 0.90)
+	tsb.border_color = Color(0.62, 0.34, 0.12, 0.95)
+	tsb.set_border_width_all(2)
+	tsb.set_corner_radius_all(3)
+	tsb.content_margin_left = 12
+	tsb.content_margin_right = 14
+	tsb.content_margin_top = 5
+	tsb.content_margin_bottom = 5
+	_hud_toast_panel.add_theme_stylebox_override("panel", tsb)
+	toast_center.add_child(_hud_toast_panel)
+
+	var toast_hbox := HBoxContainer.new()
+	toast_hbox.add_theme_constant_override("separation", 8)
+	toast_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	toast_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_toast_panel.add_child(toast_hbox)
+
+	_hud_toast_icon = TextureRect.new()
+	_hud_toast_icon.custom_minimum_size = Vector2(24, 24)
+	_hud_toast_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hud_toast_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_hud_toast_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_hud_toast_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_toast_icon.visible = false
+	toast_hbox.add_child(_hud_toast_icon)
+
 	_hud_toast_label = Label.new()
-	_hud_toast_label.set_anchors_preset(Control.PRESET_CENTER)
-	_hud_toast_label.offset_left = -260
-	_hud_toast_label.offset_right = 260
-	_hud_toast_label.offset_top = -62
-	_hud_toast_label.offset_bottom = -32
 	_hud_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hud_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_hud_toast_label.add_theme_font_override("font", UIAssets.get_font("extrabold"))
-	_hud_toast_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28, 1.0))
-	_hud_toast_label.add_theme_constant_override("outline_size", 3)
-	_hud_toast_label.add_theme_color_override("font_outline_color", Color(0.05, 0.06, 0.08, 0.88))
-	_hud_toast_label.add_theme_font_size_override("font_size", 15)
+	_hud_toast_label.add_theme_color_override("font_color", Color(1.0, 0.87, 0.34, 1.0))
+	_hud_toast_label.add_theme_constant_override("outline_size", 2)
+	_hud_toast_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.07, 0.85))
+	_hud_toast_label.add_theme_font_size_override("font_size", 13)
 	_hud_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_toast_label.modulate.a = 0.0
-	root.add_child(_hud_toast_label)
+	toast_hbox.add_child(_hud_toast_label)
 
 	# 5. Top-Left Inventory / Score Panel
 	var panel := PanelContainer.new()
@@ -1421,15 +1458,25 @@ func _update_hud() -> void:
 				_hud_equipped_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6, 0.6))
 
 
-func _show_feedback(msg: String) -> void:
+func _show_feedback(msg: String, icon_id: String = "") -> void:
 	if not is_instance_valid(_hud_toast_label):
 		return
 	_hud_toast_label.text = msg
 	_hud_toast_label.modulate.a = 1.0
+	if is_instance_valid(_hud_toast_icon):
+		var icon_tex: Texture2D = UIAssets.get_perk_icon(icon_id) if icon_id != "" else null
+		_hud_toast_icon.texture = icon_tex
+		_hud_toast_icon.visible = (icon_tex != null)
+	if is_instance_valid(_hud_toast_panel):
+		_hud_toast_panel.modulate.a = 1.0
 	if _hud_toast_tween and _hud_toast_tween.is_valid():
 		_hud_toast_tween.kill()
 	_hud_toast_tween = create_tween()
-	_hud_toast_tween.tween_property(_hud_toast_label, "modulate:a", 0.0, 1.0).set_delay(0.6)
+	if is_instance_valid(_hud_toast_panel):
+		_hud_toast_tween.tween_property(_hud_toast_panel, "modulate:a", 0.0, 0.9).set_delay(0.85)
+		_hud_toast_tween.parallel().tween_property(_hud_toast_label, "modulate:a", 0.0, 0.9).set_delay(0.85)
+	else:
+		_hud_toast_tween.tween_property(_hud_toast_label, "modulate:a", 0.0, 0.9).set_delay(0.85)
 
 
 func _set_aim_prompt(txt: String, col: Color) -> void:
@@ -1567,7 +1614,7 @@ func on_new_day_started() -> void:
 		var interest: float = floorf(slop_credit / 5.0)
 		slop_credit += interest
 		slop_credit_changed.emit(slop_credit, interest)
-		_show_feedback("🐷 Piggy Jar: +%.0f SC interest!" % interest)
+		_show_feedback("Piggy Jar: +%.0f SC interest!" % interest, "piggy_jar")
 
 	day_start_slop_credit = slop_credit
 	daily_items_bagged = 0
@@ -1851,7 +1898,7 @@ func select_machine(index: int) -> void:
 	var m = BUILDABLE_MACHINES[selected_machine_index]
 	var owned_status := " [OWNED]" if is_machine_owned(m.id) else " [NOT OWNED - Press M to Buy]"
 	var display_slot := str(selected_hotbar_slot + 1) if selected_hotbar_slot >= 0 and selected_hotbar_slot < _get_hotbar_items().size() else str(m.key)
-	_show_feedback("[%s] Selected: %s %s%s" % [display_slot, m.icon, m.name, owned_status])
+	_show_feedback("[%s] Selected: %s%s" % [display_slot, m.name, owned_status], str(m.id))
 	_update_machine_hotbar()
 	if is_building:
 		_create_build_preview()
@@ -1881,7 +1928,7 @@ func start_build_mode() -> void:
 
 	var m = BUILDABLE_MACHINES[selected_machine_index]
 	if not is_machine_owned(m.id):
-		_show_feedback("🔒 You do not own the %s yet! Press [M] to buy it." % m.name)
+		_show_feedback("Locked: %s not owned! Press [M] to buy." % m.name, str(m.id))
 		return
 
 	# Clear held object / grenade
@@ -1893,7 +1940,7 @@ func start_build_mode() -> void:
 	is_building = true
 	_create_build_preview()
 	_update_machine_hotbar()
-	_show_feedback("🔨 Build Mode: %s %s | Aim at floor & press [C] or [L-Click] to place" % [m.icon, m.name])
+	_show_feedback("Build Mode: %s | Aim at floor & press [C] or [L-Click]" % m.name, str(m.id))
 
 
 func cancel_build_mode() -> void:
@@ -1945,7 +1992,7 @@ func confirm_build_placement() -> void:
 		if "process_mode" in existing:
 			existing.process_mode = Node.PROCESS_MODE_INHERIT
 		placed_machines[mid] = existing
-		_show_feedback("📦 Relocated %s %s!" % [m.icon, m.name])
+		_show_feedback("Relocated %s!" % m.name, mid)
 	else:
 		# Spawn new machine instance into the world
 		var scene_path: String = m.scene_path
@@ -1959,7 +2006,7 @@ func confirm_build_placement() -> void:
 				inst.global_rotation = Vector3(0, target_rot_y, 0)
 				inst.add_to_group(mid)
 				placed_machines[mid] = inst
-				_show_feedback("🔨 Successfully built %s %s!" % [m.icon, m.name])
+				_show_feedback("Built %s!" % m.name, mid)
 
 	# Tween pop effect on placed machine
 	if placed_machines.has(mid) and is_instance_valid(placed_machines[mid]):
@@ -2176,17 +2223,18 @@ func _setup_machine_hotbar(root: Control) -> void:
 		panel.add_child(num_lbl)
 
 		var icon_rect := TextureRect.new()
-		icon_rect.position = Vector2(17, 4)
-		icon_rect.size = Vector2(28, 28)
+		icon_rect.position = Vector2(15, 3)
+		icon_rect.size = Vector2(32, 30)
 		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		icon_rect.visible = false
 		panel.add_child(icon_rect)
 
 		var lbl := Label.new()
-		lbl.position = Vector2(0, 32)
-		lbl.size = Vector2(62, 15)
+		lbl.position = Vector2(0, 34)
+		lbl.size = Vector2(62, 14)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_override("font", UIAssets.get_font("extrabold"))
@@ -2254,9 +2302,13 @@ func _setup_machine_hotbar(root: Control) -> void:
 	comp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_compass_panel.add_child(comp_bg)
 
-	var comp_dial := UIAssets.create_texture_rect("res://UI/01_hud/icon_compass_dial.png", true)
-	comp_dial.position = Vector2(20, 5)
-	comp_dial.size = Vector2(15, 15)
+	var comp_dial := TextureRect.new()
+	comp_dial.texture = UIAssets.get_perk_icon("critter_compass")
+	comp_dial.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	comp_dial.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	comp_dial.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	comp_dial.position = Vector2(15, 3)
+	comp_dial.size = Vector2(19, 19)
 	comp_dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_compass_panel.add_child(comp_dial)
 
@@ -2310,7 +2362,7 @@ func give_summit_flag() -> void:
 	if is_building:
 		cancel_build_mode()
 	_update_machine_hotbar()
-	_show_feedback("🚩 Ranger Flag added to inventory! Climb to the Summit Peak and plant it!")
+	_show_feedback("Ranger Flag added! Climb to the Summit Peak and plant it!", "summit_flag")
 
 
 func consume_summit_flag() -> void:
@@ -2352,7 +2404,7 @@ func _select_hotbar_slot(slot_idx: int) -> void:
 			if is_instance_valid(_held_flag_node):
 				_held_flag_node.visible = true
 			_update_machine_hotbar()
-			_show_feedback("🚩 Ranger Flag in hand! Climb to the Summit Peak and press [E] to plant!")
+			_show_feedback("Ranger Flag in hand! Climb to the Summit Peak and press [E] to plant!", "summit_flag")
 		else:
 			if is_instance_valid(_held_flag_node):
 				_held_flag_node.visible = false
@@ -2555,21 +2607,24 @@ func _clear_wallhack_overrides() -> void:
 	_wallhack_overridden.clear()
 
 
-func _get_machine_icon_path(mid: String) -> String:
+func _get_machine_icon_tex(mid: String) -> Texture2D:
+	var pixel_tex := UIAssets.get_perk_icon(mid)
+	if pixel_tex != null:
+		return pixel_tex
 	match mid:
 		"composter":
-			return "res://UI/01_hud/icon_mach_composter.png"
+			return UIAssets.get_tex("res://UI/01_hud/icon_mach_composter.png")
 		"metal_crusher":
-			return "res://UI/01_hud/icon_mach_crusher.png"
+			return UIAssets.get_tex("res://UI/01_hud/icon_mach_crusher.png")
 		"plastic_burner":
-			return "res://UI/01_hud/icon_mach_burner.png"
+			return UIAssets.get_tex("res://UI/01_hud/icon_mach_burner.png")
 		"trap_hostile":
-			return "res://UI/01_hud/icon_mach_trap_hostile.png"
+			return UIAssets.get_tex("res://UI/01_hud/icon_mach_trap_hostile.png")
 		"trap_peaceful":
-			return "res://UI/01_hud/icon_mach_trap_peaceful.png"
+			return UIAssets.get_tex("res://UI/01_hud/icon_mach_trap_peaceful.png")
 		"summit_flag":
-			return "res://UI/01_hud/icon_mach_flag.png"
-	return "res://UI/01_hud/icon_mach_crusher.png"
+			return UIAssets.get_tex("res://UI/01_hud/icon_mach_flag.png")
+	return UIAssets.get_tex("res://UI/01_hud/icon_mach_crusher.png")
 
 
 func _update_machine_hotbar() -> void:
@@ -2600,7 +2655,8 @@ func _update_machine_hotbar() -> void:
 			num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 			num_lbl.add_theme_font_size_override("font_size", 9)
 
-			icon_rect.texture = UIAssets.get_tex(_get_machine_icon_path(str(m.id)))
+			icon_rect.texture = _get_machine_icon_tex(str(m.id))
+			icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			icon_rect.visible = (icon_rect.texture != null)
 			lbl.text = short_txt
 			lbl.visible = true

@@ -200,7 +200,7 @@ func plant_flag() -> void:
 		return
 	if is_instance_valid(_player_ref) and ("has_summit_flag" in _player_ref) and not bool(_player_ref.has_summit_flag):
 		if _player_ref.has_method("_show_feedback"):
-			_player_ref._show_feedback("🚩 You need the Ranger Flag from your inventory!")
+			_player_ref._show_feedback("You need the Ranger Flag from your inventory!", "summit_flag")
 		return
 	is_flag_planted = true
 	if is_instance_valid(_player_ref) and _player_ref.has_method("consume_summit_flag"):
@@ -222,6 +222,6 @@ func plant_flag() -> void:
 		mat.albedo_color = Color(0.2, 1.0, 0.4, 0.6)
 
 	if is_instance_valid(_player_ref) and _player_ref.has_method("_show_feedback"):
-		_player_ref._show_feedback("🚩 SUMMIT CONQUERED! Ranger Flag Planted on Peak!")
+		_player_ref._show_feedback("SUMMIT CONQUERED! Ranger Flag Planted on Peak!", "summit_flag")
 
 	flag_planted.emit()

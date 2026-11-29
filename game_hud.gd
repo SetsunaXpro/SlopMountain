@@ -724,6 +724,12 @@ func equip_perk(slot_index: int, perk_id: String) -> void:
 			slot.set_perk("magnet_glove", "MAGNET", "UNCOMMON")
 		"big_bag":
 			slot.set_perk("big_bag", "BIG BAG", "COMMON")
+		"golden_hour":
+			slot.set_perk("golden_hour", "GOLDEN", "RARE")
+		"rockslide_rider":
+			slot.set_perk("rockslide_rider", "SLIDE", "UNCOMMON")
+		"critter_compass":
+			slot.set_perk("critter_compass", "COMPASS", "RARE")
 		_:
 			slot.set_perk(perk_id, perk_id.to_upper().substr(0, 7), "COMMON")
 
